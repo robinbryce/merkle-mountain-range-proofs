@@ -519,6 +519,21 @@ def receipts(db):
                  "signature_hex": hx(sig_vds2), "receipt_cbor_hex": hx(receipt_cbor(ph_vds2, proof_b8, sig_vds2)),
                  "expect": {"result": "reject", "reason": "vds_mismatch"},
                  "note": "{1: -7, 395: 2, -65933: 8} signed over the same payload; the trusted vds is 3 (D7)"})
+    # (b2') vds other than 3 on a receipt from the empty tree (ADR-0072 D7): no trusted vds yet,
+    # the header's own must be a supported value
+    acc0, paths0 = proof_for(db, 0, 1)
+    target0 = [db.get(i) for i in alg.peaks(0)]
+    payload0 = b"".join(target0)
+    right0 = target0[len(alg.consistent_roots_for_sizes(0, 1, acc0, paths0)[0]):]
+    proof_b1 = consistency_proof_bstr(0, 1, paths0, right0)
+    ph_vds2_empty = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_VDS), cbor_int(2)),
+                              (cbor_int(LABEL_TREE_SIZE_2), cbor_int(1))])
+    sig_vds2_empty, _, _ = es_sign(sig_structure(ph_vds2_empty, payload0))
+    negs.append({"name": "reject/vds-2-from-empty", "alg": ALG_ES256, "tree_size_1": 0,
+                 "protected_header_hex": hx(ph_vds2_empty), "consistency_proof_hex": hx(proof_b1), "detached_payload_hex": hx(payload0),
+                 "signature_hex": hx(sig_vds2_empty), "receipt_cbor_hex": hx(receipt_cbor(ph_vds2_empty, proof_b1, sig_vds2_empty)),
+                 "expect": {"result": "reject", "reason": "vds_unsupported"},
+                 "note": "{1: -7, 395: 2, -65933: 1} validly signed over the size-1 accumulator; a verifier working from the empty tree has no trusted vds and takes the header's, which must be a supported value (D7)"})
     # (b3) vds absent, otherwise valid
     ph_novds = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_TREE_SIZE_2), cbor_int(8))])
     sig_novds, _, _ = es_sign(sig_structure(ph_novds, payload))
@@ -649,6 +664,7 @@ def main():
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
             "ks256": "ECDSA secp256k1 over keccak256(sig_structure); signature r||s||v, 65 bytes, v in {27, 28}; verifier recovers the address",
+            "trusted_vds": "receipt rows with tree_size_1 > 0 assume the verifier already trusts vds 3 (D7); a receipt with tree_size_1 = 0 has no trusted vds, the header's must be a supported value",
             "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: bstr(consistency_proof)}}, null, bstr(signature)]; the single-proof form the receipts and receipt_negatives rows carry, and the form of every checkpoint sealed before the array form",
             "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A verifier accepts both forms; a producer writes this one",
             "consistency_proof": "bstr(CBOR [tree_size_1, tree_size_2, [[bstr path node]...], [bstr right peak]...])",
