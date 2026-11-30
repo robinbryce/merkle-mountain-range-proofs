@@ -297,6 +297,7 @@ def header_rows():
     acc("skip/mt7-true", under7("f5"), "{7: true}")
     acc("skip/mt7-null", under7("f6"), "{7: null}")
     acc("skip/mt7-undefined", under7("f7"), "{7: undefined}; any well-formed simple value is skipped")
+    acc("skip/mt7-simple-16", under7("f0"), "{7: simple(16)}; a one-byte unassigned simple value (0 to 19) is well formed")
     acc("skip/mt7-simple-40", under7("f828"), "{7: simple(40)}")
     acc("skip/mt7-half-float-1.0", under7("f93c00"), "{7: 1.0} as a half float, its shortest form")
     acc("skip/mt7-half-nan", under7("f97e00"), "{7: NaN} as f9 7e00, the one NaN encoding allowed")
