@@ -346,6 +346,8 @@ def header_rows():
     rej("reject/text-labels-out-of-order", "a5012619018b033a0001018c08616200616100", "{..., \"b\": 0, \"a\": 0}: text labels out of bytewise order", "key_order")
     rej("reject/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label must be valid UTF-8", "invalid_utf8")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
+    acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
+    acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
     rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
     rej("reject/negative-label-beyond-int64", "a4012619018b033a0001018c083b800000000000000000", "label -2^63-1", "key_beyond_int64")
     # reject: floats not in their shortest form
