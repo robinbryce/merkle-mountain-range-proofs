@@ -335,6 +335,10 @@ def header_rows():
     rej("reject/mt7-single-float-1.0", under7("fa3f800000"), "1.0 as a single; a half preserves the value", "shortest_form")
     rej("reject/mt7-double-float-1.0", under7("fb3ff0000000000000"), "1.0 as a double", "shortest_form")
     rej("reject/mt7-double-nan", under7("fb7ff8000000000000"), "NaN as a double; NaN is allowed only as f9 7e00", "shortest_form")
+    rej("reject/mt7-half-nan-payload", under7("f97e01"), "NaN with a payload as a half float; NaN is allowed only as f9 7e00", "shortest_form")
+    rej("reject/mt7-half-nan-negative", under7("f9fe00"), "negative NaN as a half float", "shortest_form")
+    rej("reject/nested-half-signalling-nan", under7("81f97c01"), "{7: [signalling NaN as a half float]}", "shortest_form")
+    rej("reject/mt7-single-subnormal-half", under7("fa33800000"), "2^-24 as a single; a half holds it as a subnormal", "shortest_form")
     rej("reject/mt7-single-inf", under7("fa7f800000"), "Infinity as a single", "shortest_form")
     rej("reject/mt7-double-inf", under7("fb7ff0000000000000"), "Infinity as a double", "shortest_form")
     # reject: checks below the value of an unread label
