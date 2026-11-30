@@ -307,6 +307,8 @@ def header_rows():
     acc("skip/tag-under-unread-label", under7("c108"), "{7: 1(8)}; tags are not interpreted, their content is checked as an item")
     acc("skip/bignum-with-leading-zero", under7("c2420001"), "{7: 2(h'0001')}; the content of a bignum tag is checked as a byte string only")
     acc("skip/nested-containers", under7("8301a161614101c120"), "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item checked, none read")
+    acc("skip/nested-map-bstr-key", under7("a1410100"), "{7: {h'01': 0}}; below an unread label a map key is any item, D6.2's label-type rule does not apply")
+    acc("skip/nested-map-array-key", under7("a18000"), "{7: {[]: 0}}; an array as a map key below an unread label")
     acc("skip/text-string-label", H[:1] + "4" + H[2:] + "616100", "{1: -7, 395: 3, -65933: 8, \"a\": 0}; a text-string label (RFC 9052 section 3) sorts after every integer label bytewise")
     acc("skip/two-unread-labels-bytewise-order", "a501261818" + "00" + VDS + "2000" + SIZE8,
         "keys 1, 24 (0x1818), 395, -1 (0x20), -65933 in bytewise order: 0x18 < 0x19 < 0x20 < 0x3a, whatever the length of each key")
@@ -622,7 +624,7 @@ def main():
             "hex": "unprefixed lowercase",
             "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
             "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented, then read tree-size-2 (-65933); each reject row has one defect",
+            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented, then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label; each reject row has one defect",
             "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
