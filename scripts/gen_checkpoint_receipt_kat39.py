@@ -101,14 +101,13 @@ def consistency_proof_bstr(size1, size2, paths, right):
 
 
 def receipt_cbor(protected, proof_bstr, signature):
-    """The single-proof receipt: the consistency-proof key carries one bstr.
+    """The one-proof receipt: the consistency-proof key carries an array of
+    one encoded proof, the form every sealed checkpoint carries (the draft's
+    `consistency-proofs = [ + consistency-proof ]`).
 
-    This is the form the `receipts` and `receipt_negatives` rows pin, and the
-    form of every checkpoint sealed before the chain wire form. Chains use
-    receipt_chain_cbor.
+    This is the form the `receipts` and `receipt_negatives` rows pin.
     """
-    unprotected = cbor_map([(cbor_int(LABEL_VDP), cbor_map([(cbor_int(KEY_CONSISTENCY_PROOF), proof_bstr)]))])
-    return cbor_tag(18, cbor_array([cbor_bstr(protected), unprotected, CBOR_NULL, cbor_bstr(signature)]))
+    return receipt_chain_cbor(protected, [proof_bstr], signature)
 
 
 def receipt_chain_cbor(protected, proof_bstrs, signature):
@@ -686,8 +685,8 @@ def main():
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
             "ks256": "ECDSA secp256k1 over keccak256(sig_structure); signature r||s||v, 65 bytes, v in {27, 28}; verifier recovers the address",
             "trusted_vds": "receipt rows with tree_size_1 > 0 assume the verifier already trusts vds 3 (D7); a receipt with tree_size_1 = 0 has no trusted vds, the header's must be a supported value",
-            "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: bstr(consistency_proof)}}, null, bstr(signature)]; the single-proof form the receipts and receipt_negatives rows carry, and the form of every checkpoint sealed before the array form",
-            "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A verifier accepts both forms; a producer writes this one",
+            "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof)]}}, null, bstr(signature)]; the array of one, the form every sealed checkpoint carries and the form the receipts and receipt_negatives rows pin",
+            "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A chain is the same form with more than one proof",
             "consistency_proof": "bstr(CBOR [tree_size_1, tree_size_2, [[bstr path node]...], [bstr right peak]...])",
         },
         "tree": tree,
