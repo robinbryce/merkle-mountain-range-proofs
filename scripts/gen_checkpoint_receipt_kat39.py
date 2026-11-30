@@ -328,7 +328,7 @@ def header_rows():
     # reject: crit
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
-    rej("reject/crit-lists-absent-label", "a40126028107" + VDS + SIZE8, "{1: -7, 2: [7], ...} with no label 7, which is also not implemented; presence is checked first", "crit_invalid")
+    rej("reject/crit-lists-absent-label", "a302810119018b033a0001018c08", "{2: [1], 395: 3, -65933: 8}: crit lists label 1, which is implemented but absent", "crit_invalid")
     rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     # reject: vds
