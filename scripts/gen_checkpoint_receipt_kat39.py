@@ -329,9 +329,12 @@ def header_rows():
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
     rej("reject/crit-lists-absent-label", "a40126028107" + VDS + SIZE8, "{1: -7, 2: [7], ...} with no label 7, which is also not implemented; presence is checked first", "crit_invalid")
+    rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     # reject: vds
     rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
+    rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it", "vds_unsupported")
+    rej("reject/vds-tagged", "a3012619018bc1033a0001018c08", "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3", "vds_unsupported")
     rej("reject/vds-2", "a3012619018b023a0001018c08", "{1: -7, 395: 2, -65933: 8}: the trusted vds is 3", "vds_mismatch")
     # reject: labels
     rej("reject/text-string-label-length-first-order", "a40126616100" + VDS + SIZE8, "{1: -7, \"a\": 0, 395: 3, -65933: 8}: \"a\" (0x6161) sorts after 0x3a, not by its length", "key_order")
