@@ -510,6 +510,7 @@ def receipts(db):
             })
             if (s1, s2, alg_id) == (7, 8, ALG_ES256):
                 rows.append({**rows[-1], "name": "es256/7-to-8-bare-proof",
+                             "note": "-2 carries the consistency-proof bstr itself, not an array of one (ADR-0066 D9, kept by ADR-0072 D6.5); accept",
                              "receipt_cbor_hex": hx(receipt_bare_cbor(ph, proof_b, sig))})
     # negatives, ES256 over 7 -> 8
     acc, paths = proof_for(db, 7, 8)
