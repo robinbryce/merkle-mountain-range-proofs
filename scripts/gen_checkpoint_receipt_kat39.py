@@ -337,8 +337,8 @@ def header_rows():
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     # reject: vds
     rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
-    rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it", "vds_unsupported")
-    rej("reject/vds-tagged", "a3012619018bc1033a0001018c08", "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3", "vds_unsupported")
+    rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it; a value that is not an integer is unsupported, not mismatched", "vds_unsupported")
+    rej("reject/vds-tagged", "a3012619018bc1033a0001018c08", "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3; unsupported, not mismatched", "vds_unsupported")
     rej("reject/vds-2", "a3012619018b023a0001018c08", "{1: -7, 395: 2, -65933: 8}: the trusted vds is 3", "vds_mismatch")
     # reject: labels
     rej("reject/text-string-label-length-first-order", "a40126616100" + VDS + SIZE8, "{1: -7, \"a\": 0, 395: 3, -65933: 8}: \"a\" (0x6161) sorts after 0x3a, not by its length", "key_order")
@@ -672,7 +672,7 @@ def main():
             "hex": "unprefixed lowercase",
             "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
             "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule of D6.2 likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
+            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule of D6.2 likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
             "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
