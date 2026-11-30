@@ -362,6 +362,13 @@ def header_rows():
     rej("reject/mt7-double-inf", under7("fb7ff0000000000000"), "Infinity as a double", "shortest_form")
     # reject: checks below the value of an unread label
     rej("reject/nested-non-shortest-int", under7("811800"), "{7: [0 as a 1-byte argument]}", "shortest_form")
+    rej("reject/array-count-not-shortest", under7("980100"), "{7: [0]} with the array count as a 1-byte argument", "shortest_form")
+    rej("reject/map-count-not-shortest", under7("b8010000"), "{7: {0: 0}} with the map count as a 1-byte argument", "shortest_form")
+    rej("reject/bstr-length-not-shortest", under7("580101"), "{7: h'01'} with the byte-string length as a 1-byte argument", "shortest_form")
+    rej("reject/tstr-length-not-shortest", under7("780161"), "{7: \"a\"} with the text-string length as a 1-byte argument", "shortest_form")
+    rej("reject/negative-int-not-shortest", under7("3800"), "{7: -1} with the negative integer's argument as 1 byte", "shortest_form")
+    rej("reject/indefinite-bstr", under7("5f4101ff"), "{7: (_ h'01')}: an indefinite-length byte string of one chunk", "indefinite_length")
+    rej("reject/indefinite-tstr", under7("7f6161ff"), "{7: (_ \"a\")}: an indefinite-length text string of one chunk", "indefinite_length")
     rej("reject/nested-single-float-1.0", under7("81fa3f800000"), "{7: [1.0 as a single]}", "shortest_form")
     rej("reject/tag-head-not-shortest", under7("d80108"), "{7: 1(8)} with the tag number as a 1-byte argument", "shortest_form")
     rej("reject/nested-map-key-order", under7("a202000100"), "{7: {2: 0, 1: 0}}: keys out of bytewise order below the label", "key_order")
