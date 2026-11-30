@@ -323,7 +323,7 @@ def header_rows():
     # reject: crit
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
-    rej("reject/crit-lists-absent-label", "a40126028107" + VDS + SIZE8, "{1: -7, 2: [7], ...} with no label 7: every label crit lists must be present", "crit_invalid")
+    rej("reject/crit-lists-absent-label", "a40126028107" + VDS + SIZE8, "{1: -7, 2: [7], ...} with no label 7, which is also not implemented; presence is checked first", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     # reject: vds
     rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
@@ -624,7 +624,7 @@ def main():
             "hex": "unprefixed lowercase",
             "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
             "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented, then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label; each reject row has one defect",
+            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label; each reject row has one defect",
             "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
