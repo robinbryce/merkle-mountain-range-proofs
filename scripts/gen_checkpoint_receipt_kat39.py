@@ -507,6 +507,23 @@ def receipts(db):
                  "signature_hex": hx(sig_old), "receipt_cbor_hex": hx(receipt_cbor(ph_old, proof_b8, sig_old)),
                  "expect": {"result": "reject", "reason": "signed_size_missing"},
                  "note": "a valid pre-ADR-0066 receipt: {1: -7, 395: 3} signed over the same payload"})
+    # (b2) vds other than the trusted 3 (ADR-0072 D7), otherwise valid
+    ph_vds2 = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_VDS), cbor_int(2)),
+                        (cbor_int(LABEL_TREE_SIZE_2), cbor_int(8))])
+    sig_vds2, _, _ = es_sign(sig_structure(ph_vds2, payload))
+    negs.append({"name": "reject/vds-2", "alg": ALG_ES256, "tree_size_1": 7,
+                 "protected_header_hex": hx(ph_vds2), "consistency_proof_hex": hx(proof_b8), "detached_payload_hex": hx(payload),
+                 "signature_hex": hx(sig_vds2), "receipt_cbor_hex": hx(receipt_cbor(ph_vds2, proof_b8, sig_vds2)),
+                 "expect": {"result": "reject", "reason": "vds_mismatch"},
+                 "note": "{1: -7, 395: 2, -65933: 8} signed over the same payload; the trusted vds is 3 (D7)"})
+    # (b3) vds absent, otherwise valid
+    ph_novds = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_TREE_SIZE_2), cbor_int(8))])
+    sig_novds, _, _ = es_sign(sig_structure(ph_novds, payload))
+    negs.append({"name": "reject/vds-absent", "alg": ALG_ES256, "tree_size_1": 7,
+                 "protected_header_hex": hx(ph_novds), "consistency_proof_hex": hx(proof_b8), "detached_payload_hex": hx(payload),
+                 "signature_hex": hx(sig_novds), "receipt_cbor_hex": hx(receipt_cbor(ph_novds, proof_b8, sig_novds)),
+                 "expect": {"result": "reject", "reason": "vds_unsupported"},
+                 "note": "{1: -7, -65933: 8} signed over the same payload; vds is required (D7)"})
     # (c) payload is sha256(concat) rather than the raw concat
     sig_h, _, _ = es_sign(sig_structure(ph8, hashlib.sha256(payload).digest()))
     negs.append({"name": "reject/payload-is-hashed-accumulator", "alg": ALG_ES256, "tree_size_1": 7,
