@@ -302,6 +302,8 @@ def header_rows():
     acc("skip/mt7-half-nan", under7("f97e00"), "{7: NaN} as f9 7e00, the one NaN encoding allowed")
     acc("skip/mt7-half-inf", under7("f97c00"), "{7: Infinity} as a half float")
     acc("skip/mt7-double-float-1e300", under7("fb7e37e43c880759db"), "{7: 1e300}; no shorter form preserves the value")
+    acc("skip/mt7-single-100000", under7("fa47c35000"), "{7: 100000.0} as a single, its shortest form: 100000 is beyond a half's largest finite value, 65504")
+    acc("skip/mt7-single-65536", under7("fa47800000"), "{7: 65536.0} as a single: its mantissa fits a half, its exponent does not")
     acc("skip/array-under-unread-label", under7("80"), "{7: []}")
     acc("skip/map-under-unread-label", under7("a0"), "{7: {}}")
     acc("skip/tag-under-unread-label", under7("c108"), "{7: 1(8)}; tags are not interpreted, their content is checked as an item")
@@ -336,6 +338,7 @@ def header_rows():
     # reject: floats not in their shortest form
     rej("reject/mt7-single-float-1.0", under7("fa3f800000"), "1.0 as a single; a half preserves the value", "shortest_form")
     rej("reject/mt7-double-float-1.0", under7("fb3ff0000000000000"), "1.0 as a double", "shortest_form")
+    rej("reject/mt7-double-100000", under7("fb40f86a0000000000"), "100000.0 as a double; a single holds it", "shortest_form")
     rej("reject/mt7-double-nan", under7("fb7ff8000000000000"), "NaN as a double; NaN is allowed only as f9 7e00", "shortest_form")
     rej("reject/mt7-half-nan-payload", under7("f97e01"), "NaN with a payload as a half float; NaN is allowed only as f9 7e00", "shortest_form")
     rej("reject/mt7-half-nan-negative", under7("f9fe00"), "negative NaN as a half float", "shortest_form")
