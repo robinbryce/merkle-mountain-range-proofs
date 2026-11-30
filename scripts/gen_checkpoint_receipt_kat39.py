@@ -110,6 +110,13 @@ def receipt_cbor(protected, proof_bstr, signature):
     return receipt_chain_cbor(protected, [proof_bstr], signature)
 
 
+def receipt_bare_cbor(protected, proof_bstr, signature):
+    """The bare form: the consistency-proof key carries the encoded proof
+    itself, not an array of it (protocol ADR-0066 D9 still allows it)."""
+    unprotected = cbor_map([(cbor_int(LABEL_VDP), cbor_map([(cbor_int(KEY_CONSISTENCY_PROOF), proof_bstr)]))])
+    return cbor_tag(18, cbor_array([cbor_bstr(protected), unprotected, CBOR_NULL, cbor_bstr(signature)]))
+
+
 def receipt_chain_cbor(protected, proof_bstrs, signature):
     """The draft's `consistency-proofs = [ + consistency-proof ]`: the
     consistency-proof key carries an array of one or more encoded proofs, in
@@ -399,6 +406,7 @@ def header_rows():
     rej("reject/tree-size-tagged", "a3012619018b033a0001018cc108", "-65933: 1(8); a tagged item is not an unsigned integer", "size_not_uint")
     rej("reject/tree-size-bignum", "a3012619018b033a0001018cc24108", "-65933: 2(h'08')", "size_not_uint")
     # reject: malformed
+    rej("reject/header-map-count-not-shortest", "b803012619018b033a0001018c08", "the protected header's map count as a 1-byte argument", "shortest_form")
     rej("reject/indefinite-map", "bf012619018b033a0001018c08ff", "indefinite-length map", "indefinite_length")
     rej("reject/mt7-additional-info-28", "a3012619018b033a0001018cfc", "reserved additional information", "malformed")
     rej("reject/mt7-break-as-value", "a3012619018b033a0001018cff", "break code as a value", "malformed")
@@ -500,6 +508,9 @@ def receipts(db):
                 "receipt_cbor_hex": hx(receipt_cbor(ph, proof_b, sig)),
                 **extra,
             })
+            if (s1, s2, alg_id) == (7, 8, ALG_ES256):
+                rows.append({**rows[-1], "name": "es256/7-to-8-bare-proof",
+                             "receipt_cbor_hex": hx(receipt_bare_cbor(ph, proof_b, sig))})
     # negatives, ES256 over 7 -> 8
     acc, paths = proof_for(db, 7, 8)
     target = [db.get(i) for i in alg.peaks(7)]
@@ -687,7 +698,7 @@ def main():
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
             "ks256": "ECDSA secp256k1 over keccak256(sig_structure); signature r||s||v, 65 bytes, v in {27, 28}; verifier recovers the address",
             "trusted_vds": "receipt rows with tree_size_1 > 0 assume the verifier already trusts vds 3 (D7); a receipt with tree_size_1 = 0 has no trusted vds, the header's must be a supported value",
-            "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof)]}}, null, bstr(signature)]; the array of one, the form every sealed checkpoint carries and the form the receipts and receipt_negatives rows pin",
+            "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof)]}}, null, bstr(signature)]; the array of one, the form every sealed checkpoint carries and the form the receipts and receipt_negatives rows pin. A verifier accepts both forms; a producer writes the array. The bare form {-2: bstr(consistency_proof)} (protocol ADR-0066 D9) is pinned by the one receipts row es256/7-to-8-bare-proof",
             "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A chain is the same form with more than one proof",
             "consistency_proof": "bstr(CBOR [tree_size_1, tree_size_2, [[bstr path node]...], [bstr right peak]...])",
         },
