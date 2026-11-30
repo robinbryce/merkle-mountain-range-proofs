@@ -318,6 +318,7 @@ def header_rows():
     acc("skip/nested-map-bstr-key", under7("a1410100"), "{7: {h'01': 0}}; below an unread label a map key is any item, D6.2's label-type rule does not apply")
     acc("skip/nested-map-array-key", under7("a18000"), "{7: {[]: 0}}; an array as a map key below an unread label")
     acc("skip/text-string-label", H[:1] + "4" + H[2:] + "616100", "{1: -7, 395: 3, -65933: 8, \"a\": 0}; a text-string label (RFC 9052 section 3) sorts after every integer label bytewise")
+    acc("skip/two-text-labels-in-order", "a5012619018b033a0001018c08616100616200", "{1: -7, 395: 3, -65933: 8, \"a\": 0, \"b\": 0}; text labels in bytewise order")
     acc("skip/two-unread-labels-bytewise-order", "a501261818" + "00" + VDS + "2000" + SIZE8,
         "keys 1, 24 (0x1818), 395, -1 (0x20), -65933 in bytewise order: 0x18 < 0x19 < 0x20 < 0x3a, whatever the length of each key")
     acc("skip/depth-16-arrays", under7(nest(16, ["array"])), "{7: [[...[0]...]]}: sixteen arrays, so the integer sits at depth 16, the deepest allowed (the value is depth 0)")
@@ -341,6 +342,9 @@ def header_rows():
     rej("reject/vds-2", "a3012619018b023a0001018c08", "{1: -7, 395: 2, -65933: 8}: the trusted vds is 3", "vds_mismatch")
     # reject: labels
     rej("reject/text-string-label-length-first-order", "a40126616100" + VDS + SIZE8, "{1: -7, \"a\": 0, 395: 3, -65933: 8}: \"a\" (0x6161) sorts after 0x3a, not by its length", "key_order")
+    rej("reject/duplicate-text-label", "a5012619018b033a0001018c08616100616100", "{..., \"a\": 0, \"a\": 0}: a text label twice", "duplicate_key")
+    rej("reject/text-labels-out-of-order", "a5012619018b033a0001018c08616200616100", "{..., \"b\": 0, \"a\": 0}: text labels out of bytewise order", "key_order")
+    rej("reject/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label must be valid UTF-8", "invalid_utf8")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
     rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
     rej("reject/negative-label-beyond-int64", "a4012619018b033a0001018c083b800000000000000000", "label -2^63-1", "key_beyond_int64")
