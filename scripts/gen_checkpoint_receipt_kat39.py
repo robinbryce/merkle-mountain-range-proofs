@@ -308,7 +308,7 @@ def header_rows():
     acc("skip/mt7-half-float-1.0", under7("f93c00"), "{7: 1.0} as a half float, its shortest form")
     acc("skip/mt7-half-nan", under7("f97e00"), "{7: NaN} as f9 7e00, the one NaN encoding allowed")
     acc("skip/mt7-half-inf", under7("f97c00"), "{7: Infinity} as a half float")
-    acc("skip/mt7-double-float-1e300", under7("fb7e37e43c880759db"), "{7: 1e300}; no shorter form preserves the value")
+    acc("skip/mt7-double-float-1e300", under7("fb7e37e43c8800759c"), "{7: 1e300}; no shorter form preserves the value")
     acc("skip/mt7-single-100000", under7("fa47c35000"), "{7: 100000.0} as a single, its shortest form: 100000 is beyond a half's largest finite value, 65504")
     acc("skip/mt7-single-65536", under7("fa47800000"), "{7: 65536.0} as a single: its mantissa fits a half, its exponent does not")
     acc("skip/mt7-single-1.1", under7("fa3f8ccccd"), "{7: 1.1} as a single; a half does not hold it and the exponent is in a half's range")
