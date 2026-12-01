@@ -1,34 +1,36 @@
 #!/usr/bin/env python3
 """Generate the cross-language checkpoint-receipt KAT over the canonical
-39-node MMR (KAT-39).
+39-node MMR (KAT-39), for draft-ietf-scitt-receipts-mmr-profile-01.
 
 The Python reference is the arbiter: every number in the output comes from
-algorithms.py / db.py. Sections:
+algorithms.py / db.py. The tree is the working group's MMR(39): leaf n is the
+-01 leaf_value at its node index, with empty ts-leaf-data and SHA-256 of n as
+an 8-byte big-endian integer as its entry-digest. Sections:
 
   tree                 the 39 nodes, complete sizes, all 21 accumulators
   consistency_pairs    consistent_roots_for_sizes on every ordered pair of
                        complete sizes (210) plus the 21 from-empty pairs
   consistency_negatives  proof shapes every verifier MUST reject
-  protected_headers    protected-header byte classes (ADR-0066 D9)
+  protected_headers    protected-header byte classes (protocol ADR-0072 D6, D7)
   keys, receipts, receipt_negatives  signed receipts under fixed test keys
   receipt_chains       receipts relaying several consistency proofs under
                        one signature (ADR-0066 D2)
 
-Usage: gen_checkpoint_receipt_kat39.py [--go-kat PATH] > out.json
-  --go-kat  path to go-merklelog mmr/draft_kat39_test.go; when given, the
-            generated tree is asserted equal to Go's literal tables.
+Usage: gen_checkpoint_receipt_kat39.py [--known-answers PATH] > out.json
+  --known-answers  path to the draft's tools/known-answers.json at the -01
+                   tag; when given, the generated tree is asserted equal to
+                   its MMR(39) nodes and heights.
 """
 import argparse
 import hashlib
 import json
-import re
 import struct
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import algorithms as alg  # noqa: E402
-from db import KatDB  # noqa: E402
+from db import FlatDB  # noqa: E402
 
 # --------------------------------------------------------------------------
 # minimal deterministic CBOR (RFC 8949 §4.2.1) for the pieces we emit
@@ -61,8 +63,9 @@ def cbor_array(items):
 
 
 def cbor_map(pairs):
-    """pairs: list of (encoded_key, encoded_value); sorted length-first then bytewise."""
-    enc = sorted(pairs, key=lambda kv: (len(kv[0]), kv[0]))
+    """pairs: list of (encoded_key, encoded_value); sorted in the bytewise
+    lexicographic order of the encoded keys (RFC 8949 section 4.2.1)."""
+    enc = sorted(pairs, key=lambda kv: kv[0])
     return _head(5, len(enc)) + b"".join(k + v for k, v in enc)
 
 
@@ -98,12 +101,18 @@ def consistency_proof_bstr(size1, size2, paths, right):
 
 
 def receipt_cbor(protected, proof_bstr, signature):
-    """The single-proof receipt: the consistency-proof key carries one bstr.
+    """The one-proof receipt: the consistency-proof key carries an array of
+    one encoded proof, the form every sealed checkpoint carries (the draft's
+    `consistency-proofs = [ + consistency-proof ]`).
 
-    This is the form the `receipts` and `receipt_negatives` rows pin, and the
-    form of every checkpoint sealed before the chain wire form. Chains use
-    receipt_chain_cbor.
+    This is the form the `receipts` and `receipt_negatives` rows pin.
     """
+    return receipt_chain_cbor(protected, [proof_bstr], signature)
+
+
+def receipt_bare_cbor(protected, proof_bstr, signature):
+    """The bare form: the consistency-proof key carries the encoded proof
+    itself, not an array of it (protocol ADR-0066 D9 still allows it)."""
     unprotected = cbor_map([(cbor_int(LABEL_VDP), cbor_map([(cbor_int(KEY_CONSISTENCY_PROOF), proof_bstr)]))])
     return cbor_tag(18, cbor_array([cbor_bstr(protected), unprotected, CBOR_NULL, cbor_bstr(signature)]))
 
@@ -125,19 +134,31 @@ def hx(b):
     return b.hex()
 
 
+def leaf_value(i, ts_leaf_data, entry_digest):
+    """The -01 leaf (draft section 4.3): H(0x00 || pos || H(ts-leaf-data) || entry-digest)."""
+    h = hashlib.sha256()
+    h.update(b"\x00")
+    h.update((i + 1).to_bytes(8, byteorder="big", signed=False))
+    h.update(hashlib.sha256(ts_leaf_data).digest())
+    h.update(entry_digest)
+    return h.digest()
+
+
 def build_tree():
-    db = KatDB()
-    db.init_canonical39()
+    db = FlatDB()
+    leaves = [alg.mmr_index(n) for n in range(alg.leaf_count(38))]
+    for n, i in enumerate(leaves):
+        assert len(db.store) == i
+        alg.add_leaf_hash(db, leaf_value(i, b"", hashlib.sha256(n.to_bytes(8, "big")).digest()))
     nodes = [db.get(i) for i in range(39)]
     complete_sizes = [s for s in range(1, 40) if alg.mmr_size_for_leaf_count(alg.leaf_count(s - 1)) == s]
-    leaves = [i for i in range(39) if alg.index_height(i) == 0]
     acc = {}
     for s in complete_sizes:
         pk = alg.peaks(s - 1)
         acc[str(s)] = {"peak_indices": pk, "peaks_hex": [hx(db.get(i)) for i in pk]}
     tree = {
-        "leaf_rule": "sha256(BE8(mmr_index))",
-        "interior_rule": "sha256(BE8(pos)) || left || right) with pos = mmr_index + 1 (hash_pospair64)",
+        "leaf_rule": "leaf_value(i, ts-leaf-data, entry-digest) of draft -01 section 4.3: sha256(0x00 || BE8(i + 1) || sha256(ts-leaf-data) || entry-digest), here with empty ts-leaf-data and entry-digest sha256(BE8(n)) for leaf n (n the leaf ordinal, i its node index)",
+        "interior_rule": "sha256(BE8(pos) || left || right) with pos = mmr_index + 1 (hash_pospair64)",
         "node_count": 39,
         "leaf_count": len(leaves),
         "leaf_mmr_indices": leaves,
@@ -149,20 +170,18 @@ def build_tree():
     return db, tree, complete_sizes
 
 
-def check_against_go(tree, go_path):
-    src = Path(go_path).read_text()
-    m = re.search(r"KAT39Nodes = \[\]string\{(.*?)\n\t\}", src, re.S)
-    go_nodes = re.findall(r'"([0-9a-f]{64})"', m.group(1))
-    assert go_nodes == tree["nodes_hex"], "KAT39Nodes differ from the Python reference"
-    m = re.search(r"KAT39PeakHashes = map\[uint64\]\[\]string\{(.*?)\n\t\}", src, re.S)
-    for row in re.finditer(r"(\d+):\s*\{([^}]*)\}", m.group(1)):
-        idx = int(row.group(1))
-        hexes = re.findall(r'"([0-9a-f]{64})"', row.group(2))
-        assert hexes == tree["accumulators"][str(idx + 1)]["peaks_hex"], f"peaks differ at index {idx}"
-    m = re.search(r"KAT39CompleteMMRSizes\s*=\s*\[\]uint64\{([^}]*)\}", src)
-    go_sizes = [int(x) for x in m.group(1).split(",")]
-    assert go_sizes == tree["complete_mmr_sizes"]
-    print("go-merklelog KAT39 tables agree with the reference", file=sys.stderr)
+def check_against_known_answers(tree, path):
+    """The draft's own known answers are the oracle: tools/known-answers.json at
+    the -01 tag, computed by running the draft's python blocks."""
+    ka = json.loads(Path(path).read_text())
+    assert ka["mmr39"]["nodes"] == tree["nodes_hex"], "MMR(39) nodes differ from the draft's known answers"
+    assert [alg.index_height(i) for i in range(39)] == ka["mmr39"]["heights"]
+    assert ka["mmr39"]["leaves"] == tree["leaf_count"]
+    for row in ka["inclusion"]:
+        assert alg.inclusion_proof_path(row["index"], row["size"] - 1) == row["path_indices"]
+    for row in ka["consistency"]:
+        assert row["accumulatorto"] == tree["accumulators"][str(row["sizeto"])]["peaks_hex"]
+    print("the tree agrees with the draft's known answers", file=sys.stderr)
 
 
 # --------------------------------------------------------------------------
@@ -237,12 +256,15 @@ def negatives(db):
 
 
 # --------------------------------------------------------------------------
-# protected-header classes (ADR-0066 D9 as amended: unread labels may carry
-# int, bstr, valid tstr, false/true/null, shortest-form float; integer keys)
+# protected-header classes (protocol ADR-0072 D6, D7): core deterministic
+# CBOR in bytewise key order; integer or text-string labels; an unread label
+# is skipped whatever its value's type, its value checked at every depth and
+# nested at most 16 deep; crit read; vds compared with the trusted value 3
 # --------------------------------------------------------------------------
 
 def header_rows():
-    H8 = "a3012619018b033a0001018c08"
+    H = "a3012619018b033a0001018c08"
+    VDS, SIZE8 = "19018b03", "3a0001018c08"
     rows = []
 
     def acc(name, hexs, note, size=8):
@@ -254,71 +276,153 @@ def header_rows():
     def absent(name, hexs, note):
         rows.append({"name": name, "hex": hexs, "note": note, "expect": {"result": "absent"}})
 
-    acc("canonical/size-8", H8, "the sealer's ES256 header, size 8 as a 1-byte uint")
+    def under7(value_hex):
+        """{1: -7, 7: value, 395: 3, -65933: 8}: label 7 sorts between 1 and 395."""
+        return "a4012607" + value_hex + VDS + SIZE8
+
+    def nest(depth, kinds, inner="00"):
+        """`depth` containers around `inner`, cycling through `kinds`: the
+        outermost is the label's value (depth 0), so `inner` sits at `depth`."""
+        out = inner
+        for d in reversed(range(depth)):
+            k = kinds[d % len(kinds)]
+            out = {"array": "81", "map": "a100", "tag": "c1"}[k] + out
+        return out
+
+    acc("canonical/size-8", H, "the sealer's ES256 header, size 8 as a 1-byte uint")
     acc("canonical/size-1", "a3012619018b033a0001018c01", "the sealer's ES256 header, size 1", 1)
     acc("canonical/ks256-size-8", "a3013a0001010619018b033a0001018c08", "the sealer's KS256 header (alg -65799)")
     acc("canonical/size-39-1-byte-arg", "a3012619018b033a0001018c1827", "size 39 needs a 1-byte argument (0x18 0x27)", 39)
     acc("canonical/size-2^40-8-byte-arg", "a3012619018b033a0001018c1b0000010000000000", "size 2^40 needs an 8-byte argument; accepted by the header parser (the fold rejects it later as incomplete). Kept below 2^53 so every JSON consumer reads it exactly", 1 << 40)
-    # skip: unread label 7 carrying an allowed type
-    acc("skip/int", "a4012607182a19018b033a0001018c08", "{7: 42} under an unread label")
-    acc("skip/negative-int", "a40126072019018b033a0001018c08", "{7: -1}")
-    acc("skip/bstr", "a4012607420102" + "19018b033a0001018c08", "{7: h'0102'}")
-    acc("skip/tstr", "a401260762686919018b033a0001018c08", "{7: \"hi\"}")
-    acc("skip/mt7-false", "a4012607f419018b033a0001018c08", "{7: false}")
-    acc("skip/mt7-true", "a4012607f519018b033a0001018c08", "{7: true}")
-    acc("skip/mt7-null", "a4012607f619018b033a0001018c08", "{7: null}")
-    acc("skip/mt7-half-float-1.0", "a4012607f93c0019018b033a0001018c08", "{7: 1.0} as a half float, its shortest form")
-    acc("skip/mt7-half-nan", "a4012607f97e0019018b033a0001018c08", "{7: NaN} as a half float, its shortest form")
-    acc("skip/mt7-half-inf", "a4012607f97c0019018b033a0001018c08", "{7: Infinity} as a half float")
-    acc("skip/mt7-double-float-1e300", "a4012607fb7e37e43c880759db19018b033a0001018c08", "{7: 1e300}; no shorter form preserves the value")
-    acc("skip/two-unread-labels-length-first-order", "a50126200018180019018b033a0001018c08",
-        "keys 1, -1 (0x20), 24 (0x1818), 395, -65933 in length-first order; -1 (1 byte) precedes 24 (2 bytes) although 0x18 < 0x20 bytewise")
+    # skip: an unread label carrying any type of value
+    acc("skip/int", under7("182a"), "{7: 42} under an unread label")
+    acc("skip/negative-int", under7("20"), "{7: -1}")
+    acc("skip/bstr", under7("420102"), "{7: h'0102'}")
+    acc("skip/tstr", under7("626869"), "{7: \"hi\"}")
+    acc("skip/mt7-false", under7("f4"), "{7: false}")
+    acc("skip/mt7-true", under7("f5"), "{7: true}")
+    acc("skip/mt7-null", under7("f6"), "{7: null}")
+    acc("skip/mt7-undefined", under7("f7"), "{7: undefined}; any well-formed simple value is skipped")
+    acc("skip/mt7-simple-16", under7("f0"), "{7: simple(16)}; a one-byte unassigned simple value (0 to 19) is well formed")
+    acc("skip/mt7-simple-40", under7("f828"), "{7: simple(40)}")
+    acc("skip/mt7-half-float-1.0", under7("f93c00"), "{7: 1.0} as a half float, its shortest form")
+    acc("skip/mt7-half-nan", under7("f97e00"), "{7: NaN} as f9 7e00, the one NaN encoding allowed")
+    acc("skip/mt7-half-inf", under7("f97c00"), "{7: Infinity} as a half float")
+    acc("skip/mt7-double-float-1e300", under7("fb7e37e43c8800759c"), "{7: 1e300}; no shorter form preserves the value")
+    acc("skip/mt7-single-100000", under7("fa47c35000"), "{7: 100000.0} as a single, its shortest form: 100000 is beyond a half's largest finite value, 65504")
+    acc("skip/mt7-single-65536", under7("fa47800000"), "{7: 65536.0} as a single: its mantissa fits a half, its exponent does not")
+    acc("skip/mt7-single-1.1", under7("fa3f8ccccd"), "{7: 1.1} as a single; a half does not hold it and the exponent is in a half's range")
+    acc("skip/mt7-double-0.1", under7("fb3fb999999999999a"), "{7: 0.1} as a double; a single does not hold it and the exponent is in a single's range")
+    acc("skip/mt7-single-subnormal-not-half", under7("fa33c00000"), "{7: 1.5 * 2^-24} as a single; below a half's subnormal precision, so no half holds it")
+    acc("skip/uint-beyond-int64-under-unread-label", under7("1b8000000000000000"), "{7: 2^63}; D6.3 skips an unread label's value whatever it holds, the int64 rule of D6.2 applies to labels only")
+    acc("skip/nint-beyond-int64-under-unread-label", under7("3bffffffffffffffff"), "{7: -2^64}")
+    acc("skip/nested-map-key-beyond-int64", under7("a11b800000000000000000"), "{7: {2^63: 0}}; a map key below an unread label is any item")
+    acc("skip/array-under-unread-label", under7("80"), "{7: []}")
+    acc("skip/map-under-unread-label", under7("a0"), "{7: {}}")
+    acc("skip/tag-under-unread-label", under7("c108"), "{7: 1(8)}; tags are not interpreted, their content is checked as an item")
+    acc("skip/bignum-with-leading-zero", under7("c2420001"), "{7: 2(h'0001')}; the content of a bignum tag is checked as a byte string only")
+    acc("skip/nested-containers", under7("8301a161614101c120"), "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item checked, none read")
+    acc("skip/nested-map-bstr-key", under7("a1410100"), "{7: {h'01': 0}}; below an unread label a map key is any item, D6.2's label-type rule does not apply")
+    acc("skip/nested-map-array-key", under7("a18000"), "{7: {[]: 0}}; an array as a map key below an unread label")
+    acc("skip/text-string-label", H[:1] + "4" + H[2:] + "616100", "{1: -7, 395: 3, -65933: 8, \"a\": 0}; a text-string label (RFC 9052 section 3) sorts after every integer label bytewise")
+    acc("skip/two-text-labels-in-order", "a5012619018b033a0001018c08616100616200", "{1: -7, 395: 3, -65933: 8, \"a\": 0, \"b\": 0}; text labels in bytewise order")
+    acc("skip/two-unread-labels-bytewise-order", "a501261818" + "00" + VDS + "2000" + SIZE8,
+        "keys 1, 24 (0x1818), 395, -1 (0x20), -65933 in bytewise order: 0x18 < 0x19 < 0x20 < 0x3a, whatever the length of each key")
+    acc("skip/depth-16-arrays", under7(nest(16, ["array"])), "{7: [[...[0]...]]}: sixteen arrays, so the integer sits at depth 16, the deepest allowed (the value is depth 0)")
+    acc("skip/depth-16-empty-array", under7(nest(16, ["array"], "80")), "sixteen arrays around an empty array: the empty array is an item at depth 16 and holds nothing deeper")
+    acc("skip/depth-16-mixed", under7(nest(16, ["array", "map", "tag"])), "arrays, maps ({0: ...}) and tags (1(...)) in turn, sixteen deep, the integer at depth 16")
+    acc("crit/lists-vds", "a4012602" + "8119018b" + VDS + SIZE8, "{1: -7, 2: [395], 395: 3, -65933: 8}: crit lists a label the verifier implements")
     absent("absent/no-tree-size-label", "a2012619018b03", "{1: -7, 395: 3}: the pre-ADR-0066 header; no signed size")
-    # reject: value types excluded by D9
-    rej("reject/mt7-simple-40", "a4012607f82819018b033a0001018c08", "{7: simple(40)}; only false, true and null are allowed", "excluded_value_type")
-    rej("reject/mt7-undefined", "a4012607f719018b033a0001018c08", "{7: undefined}", "excluded_value_type")
-    rej("reject/mt7-single-float-1.0", "a4012607fa3f80000019018b033a0001018c08", "1.0 as a single; a half preserves the value", "shortest_form")
-    rej("reject/mt7-double-float-1.0", "a4012607fb3ff000000000000019018b033a0001018c08", "1.0 as a double", "shortest_form")
-    rej("reject/mt7-double-nan", "a4012607fb7ff800000000000019018b033a0001018c08", "NaN as a double; the half form preserves it", "shortest_form")
-    rej("reject/mt7-single-inf", "a4012607fa7f80000019018b033a0001018c08", "Infinity as a single", "shortest_form")
-    rej("reject/mt7-double-inf", "a4012607fb7ff000000000000019018b033a0001018c08", "Infinity as a double", "shortest_form")
-    rej("reject/array-under-unread-label", "a40126078019018b033a0001018c08", "{7: []}; containers are excluded", "excluded_value_type")
-    rej("reject/map-under-unread-label", "a4012607a019018b033a0001018c08", "{7: {}}", "excluded_value_type")
-    rej("reject/tag-under-unread-label", "a4012607c10819018b033a0001018c08", "{7: 1(8)}; tags are rejected everywhere", "tag")
-    rej("reject/invalid-utf8-under-unread-label", "a401260761ff19018b033a0001018c08", "{7: tstr(0xff)}; text strings must be valid UTF-8", "invalid_utf8")
-    rej("reject/text-string-key", "a4012661610019018b033a0001018c08", "{1: -7, \"a\": 0, 395: 3, -65933: 8}; keys must be integers", "non_integer_key")
-    # reject: encoding
+    # reject: the nesting limit
+    rej("reject/depth-17-arrays", under7(nest(17, ["array"])), "seventeen arrays: the integer sits at depth 17", "nesting_too_deep")
+    rej("reject/depth-17-mixed", under7(nest(17, ["array", "map", "tag"])), "arrays, maps and tags in turn, seventeen deep", "nesting_too_deep")
+    # reject: crit
+    rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
+    rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
+    rej("reject/crit-lists-absent-label", "a302810119018b033a0001018c08", "{2: [1], 395: 3, -65933: 8}: crit lists label 1, which is implemented but absent", "crit_invalid")
+    rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
+    rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
+    # reject: vds
+    rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
+    rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it; a value that is not an integer is unsupported, not mismatched", "vds_unsupported")
+    rej("reject/vds-tagged", "a3012619018bc1033a0001018c08", "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3; unsupported, not mismatched", "vds_unsupported")
+    rej("reject/vds-2", "a3012619018b023a0001018c08", "{1: -7, 395: 2, -65933: 8}: the trusted vds is 3", "vds_mismatch")
+    # reject: labels
+    rej("reject/text-string-label-length-first-order", "a40126616100" + VDS + SIZE8, "{1: -7, \"a\": 0, 395: 3, -65933: 8}: \"a\" (0x6161) sorts after 0x3a, not by its length", "key_order")
+    rej("reject/duplicate-text-label", "a5012619018b033a0001018c08616100616100", "{..., \"a\": 0, \"a\": 0}: a text label twice", "duplicate_key")
+    rej("reject/text-labels-out-of-order", "a5012619018b033a0001018c08616200616100", "{..., \"b\": 0, \"a\": 0}: text labels out of bytewise order", "key_order")
+    rej("reject/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label must be valid UTF-8", "invalid_utf8")
+    rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
+    acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
+    acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
+    rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
+    rej("reject/negative-label-beyond-int64", "a4012619018b033a0001018c083b800000000000000000", "label -2^63-1", "key_beyond_int64")
+    # reject: floats not in their shortest form
+    rej("reject/mt7-single-float-1.0", under7("fa3f800000"), "1.0 as a single; a half preserves the value", "shortest_form")
+    rej("reject/mt7-double-float-1.0", under7("fb3ff0000000000000"), "1.0 as a double", "shortest_form")
+    rej("reject/mt7-double-100000", under7("fb40f86a0000000000"), "100000.0 as a double; a single holds it", "shortest_form")
+    rej("reject/mt7-double-nan", under7("fb7ff8000000000000"), "NaN as a double; NaN is allowed only as f9 7e00", "shortest_form")
+    rej("reject/mt7-half-nan-payload", under7("f97e01"), "NaN with a payload as a half float; NaN is allowed only as f9 7e00", "shortest_form")
+    rej("reject/mt7-half-nan-negative", under7("f9fe00"), "negative NaN as a half float", "shortest_form")
+    rej("reject/nested-half-signalling-nan", under7("81f97c01"), "{7: [signalling NaN as a half float]}", "shortest_form")
+    rej("reject/mt7-single-subnormal-half", under7("fa33800000"), "2^-24 as a single; a half holds it as a subnormal", "shortest_form")
+    rej("reject/mt7-single-inf", under7("fa7f800000"), "Infinity as a single", "shortest_form")
+    rej("reject/mt7-double-inf", under7("fb7ff0000000000000"), "Infinity as a double", "shortest_form")
+    # reject: checks below the value of an unread label
+    rej("reject/nested-non-shortest-int", under7("811800"), "{7: [0 as a 1-byte argument]}", "shortest_form")
+    rej("reject/array-count-not-shortest", under7("980100"), "{7: [0]} with the array count as a 1-byte argument", "shortest_form")
+    rej("reject/map-count-not-shortest", under7("b8010000"), "{7: {0: 0}} with the map count as a 1-byte argument", "shortest_form")
+    rej("reject/bstr-length-not-shortest", under7("580101"), "{7: h'01'} with the byte-string length as a 1-byte argument", "shortest_form")
+    rej("reject/tstr-length-not-shortest", under7("780161"), "{7: \"a\"} with the text-string length as a 1-byte argument", "shortest_form")
+    rej("reject/negative-int-not-shortest", under7("3800"), "{7: -1} with the negative integer's argument as 1 byte", "shortest_form")
+    rej("reject/indefinite-bstr", under7("5f4101ff"), "{7: (_ h'01')}: an indefinite-length byte string of one chunk", "indefinite_length")
+    rej("reject/indefinite-tstr", under7("7f6161ff"), "{7: (_ \"a\")}: an indefinite-length text string of one chunk", "indefinite_length")
+    rej("reject/nested-single-float-1.0", under7("81fa3f800000"), "{7: [1.0 as a single]}", "shortest_form")
+    rej("reject/tag-head-not-shortest", under7("d80108"), "{7: 1(8)} with the tag number as a 1-byte argument", "shortest_form")
+    rej("reject/nested-map-key-order", under7("a202000100"), "{7: {2: 0, 1: 0}}: keys out of bytewise order below the label", "key_order")
+    rej("reject/nested-duplicate-key", under7("a201000100"), "{7: {1: 0, 1: 0}}", "duplicate_key")
+    rej("reject/nested-invalid-utf8", under7("8161ff"), "{7: [tstr(0xff)]}", "invalid_utf8")
+    rej("reject/nested-indefinite-array", under7("819fff"), "{7: [[_ ]]}: an indefinite-length array below the label", "indefinite_length")
+    rej("reject/nested-two-byte-simple-below-32", under7("81f81f"), "{7: [simple(31) in two bytes]}", "malformed")
+    rej("reject/invalid-utf8-under-unread-label", under7("61ff"), "{7: tstr(0xff)}; text strings must be valid UTF-8", "invalid_utf8")
+    # reject: encoding of the header itself
     rej("reject/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument", "shortest_form")
     rej("reject/non-shortest-value-1-byte", "a3012619018b033a0001018c1808", "size 8 as a 1-byte argument", "shortest_form")
     rej("reject/non-shortest-key", "a301261a0000018b033a0001018c08", "key 395 as a 4-byte argument", "shortest_form")
-    rej("reject/keys-reversed", "a33a0001018c0819018b030126", "keys in descending length", "key_order")
-    rej("reject/tree-size-before-vds", "a301263a0001018c0819018b03", "5-byte key before 3-byte key", "key_order")
-    rej("reject/two-unread-labels-bytewise-order", "a50126181800200019018b033a0001018c08",
-        "keys 1, 24 (0x1818), -1 (0x20), 395, -65933: bytewise order (0x18 < 0x20) is not length-first order", "key_order")
+    rej("reject/keys-reversed", "a33a0001018c0819018b030126", "keys in descending order", "key_order")
+    rej("reject/tree-size-before-vds", "a301263a0001018c0819018b03", "-65933 (0x3a...) before 395 (0x19...)", "key_order")
+    rej("reject/two-unread-labels-length-first-order", "a50126200018180019018b033a0001018c08",
+        "keys 1, -1 (0x20), 24 (0x1818), 395, -65933: the length-first order of the superseded ADR-0068; bytewise, 0x1818 precedes 0x20", "key_order")
+    rej("reject/two-unread-labels-minus-1-before-395", "a50126181800200019018b033a0001018c08",
+        "keys 1, 24, -1 (0x20), 395 (0x19...), -65933: -1 must follow 395 bytewise although it is shorter", "key_order")
     rej("reject/duplicate-tree-size-label", "a4012619018b033a0001018c043a0001018c08", "-65933 twice", "duplicate_key")
     rej("reject/trailing-byte", "a3012619018b033a0001018c0800", "one byte after the map", "trailing_bytes")
     rej("reject/under-declared-map", "a2012619018b033a0001018c08", "map(2) carrying three pairs; the third is trailing", "trailing_bytes")
     rej("reject/string-length-beyond-header", "a20126044a0102", "kid bstr declares 10 bytes, 2 remain", "truncated")
-    rej("reject/uint-key-beyond-int64", "a4012619018b033a0001018c081b800000000000000000", "key 2^63", "key_beyond_int64")
-    rej("reject/negative-key-beyond-int64", "a4012619018b033a0001018c083b800000000000000000", "key -2^63-1", "key_beyond_int64")
     # reject: the tree-size value itself
     rej("reject/tree-size-negative", "a3012619018b033a0001018c27", "-65933: -8", "size_not_uint")
     rej("reject/tree-size-bstr", "a3012619018b033a0001018c4108", "-65933: h'08'", "size_not_uint")
     rej("reject/tree-size-half-float", "a3012619018b033a0001018cf94800", "-65933: 8.0", "size_not_uint")
-    rej("reject/tree-size-tagged", "a3012619018b033a0001018cc108", "-65933: 1(8)", "tag")
-    rej("reject/tree-size-bignum", "a3012619018b033a0001018cc24108", "-65933: 2(h'08')", "tag")
+    rej("reject/tree-size-tagged", "a3012619018b033a0001018cc108", "-65933: 1(8); a tagged item is not an unsigned integer", "size_not_uint")
+    rej("reject/tree-size-bignum", "a3012619018b033a0001018cc24108", "-65933: 2(h'08')", "size_not_uint")
     # reject: malformed
+    rej("reject/header-map-count-not-shortest", "b803012619018b033a0001018c08", "the protected header's map count as a 1-byte argument", "shortest_form")
     rej("reject/indefinite-map", "bf012619018b033a0001018c08ff", "indefinite-length map", "indefinite_length")
     rej("reject/mt7-additional-info-28", "a3012619018b033a0001018cfc", "reserved additional information", "malformed")
     rej("reject/mt7-break-as-value", "a3012619018b033a0001018cff", "break code as a value", "malformed")
     rej("reject/mt7-two-byte-simple-below-32", "a3012619018b033a0001018cf81f", "two-byte simple value 31", "malformed")
     rej("reject/mt7-truncated-float", "a3012619018b033a0001018cf93c", "half float cut off by the header end", "truncated")
-    # self-check every accept row decodes to the stated size with our own encoder for the canonical ones
-    assert rows[0]["hex"] == hx(protected_header(ALG_ES256, 8))
-    assert rows[2]["hex"] == hx(protected_header(ALG_KS256, 8))
-    assert rows[3]["hex"] == hx(protected_header(ALG_ES256, 39))
-    assert rows[4]["hex"] == hx(protected_header(ALG_ES256, 1 << 40))
-    assert rows[16]["hex"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(-1), cbor_int(0)), (cbor_int(24), cbor_int(0))]))
+    # self-check the rows our encoder can produce
+    by = {r["name"]: r["hex"] for r in rows}
+    assert len(by) == len(rows), "row names repeat"
+    assert by["canonical/size-8"] == hx(protected_header(ALG_ES256, 8))
+    assert by["canonical/ks256-size-8"] == hx(protected_header(ALG_KS256, 8))
+    assert by["canonical/size-39-1-byte-arg"] == hx(protected_header(ALG_ES256, 39))
+    assert by["canonical/size-2^40-8-byte-arg"] == hx(protected_header(ALG_ES256, 1 << 40))
+    assert by["skip/two-unread-labels-bytewise-order"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(-1), cbor_int(0)), (cbor_int(24), cbor_int(0))]))
+    assert by["skip/text-string-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_tstr("a"), cbor_int(0))]))
+    assert by["crit/lists-vds"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(LABEL_VDS)]))]))
+    assert by["skip/depth-16-arrays"] == under7("81" * 16 + "00")
     return rows
 
 
@@ -404,6 +508,10 @@ def receipts(db):
                 "receipt_cbor_hex": hx(receipt_cbor(ph, proof_b, sig)),
                 **extra,
             })
+            if (s1, s2, alg_id) == (7, 8, ALG_ES256):
+                rows.append({**rows[-1], "name": "es256/7-to-8-bare-proof",
+                             "note": "-2 carries the consistency-proof bstr itself, not an array of one (ADR-0066 D9, kept by ADR-0072 D6.5); accept",
+                             "receipt_cbor_hex": hx(receipt_bare_cbor(ph, proof_b, sig))})
     # negatives, ES256 over 7 -> 8
     acc, paths = proof_for(db, 7, 8)
     target = [db.get(i) for i in alg.peaks(7)]
@@ -436,6 +544,38 @@ def receipts(db):
                  "signature_hex": hx(sig_old), "receipt_cbor_hex": hx(receipt_cbor(ph_old, proof_b8, sig_old)),
                  "expect": {"result": "reject", "reason": "signed_size_missing"},
                  "note": "a valid pre-ADR-0066 receipt: {1: -7, 395: 3} signed over the same payload"})
+    # (b2) vds other than the trusted 3 (ADR-0072 D7), otherwise valid
+    ph_vds2 = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_VDS), cbor_int(2)),
+                        (cbor_int(LABEL_TREE_SIZE_2), cbor_int(8))])
+    sig_vds2, _, _ = es_sign(sig_structure(ph_vds2, payload))
+    negs.append({"name": "reject/vds-2", "alg": ALG_ES256, "tree_size_1": 7,
+                 "protected_header_hex": hx(ph_vds2), "consistency_proof_hex": hx(proof_b8), "detached_payload_hex": hx(payload),
+                 "signature_hex": hx(sig_vds2), "receipt_cbor_hex": hx(receipt_cbor(ph_vds2, proof_b8, sig_vds2)),
+                 "expect": {"result": "reject", "reason": "vds_mismatch"},
+                 "note": "{1: -7, 395: 2, -65933: 8} signed over the same payload; the trusted vds is 3 (D7)"})
+    # (b2') vds other than 3 on a receipt from the empty tree (ADR-0072 D7): no trusted vds yet,
+    # the header's own must be a supported value
+    acc0, paths0 = proof_for(db, 0, 1)
+    target0 = [db.get(i) for i in alg.peaks(0)]
+    payload0 = b"".join(target0)
+    right0 = target0[len(alg.consistent_roots_for_sizes(0, 1, acc0, paths0)[0]):]
+    proof_b1 = consistency_proof_bstr(0, 1, paths0, right0)
+    ph_vds2_empty = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_VDS), cbor_int(2)),
+                              (cbor_int(LABEL_TREE_SIZE_2), cbor_int(1))])
+    sig_vds2_empty, _, _ = es_sign(sig_structure(ph_vds2_empty, payload0))
+    negs.append({"name": "reject/vds-2-from-empty", "alg": ALG_ES256, "tree_size_1": 0,
+                 "protected_header_hex": hx(ph_vds2_empty), "consistency_proof_hex": hx(proof_b1), "detached_payload_hex": hx(payload0),
+                 "signature_hex": hx(sig_vds2_empty), "receipt_cbor_hex": hx(receipt_cbor(ph_vds2_empty, proof_b1, sig_vds2_empty)),
+                 "expect": {"result": "reject", "reason": "vds_unsupported"},
+                 "note": "{1: -7, 395: 2, -65933: 1} validly signed over the size-1 accumulator; a verifier working from the empty tree has no trusted vds and takes the header's, which must be a supported value (D7)"})
+    # (b3) vds absent, otherwise valid
+    ph_novds = cbor_map([(cbor_int(LABEL_ALG), cbor_int(ALG_ES256)), (cbor_int(LABEL_TREE_SIZE_2), cbor_int(8))])
+    sig_novds, _, _ = es_sign(sig_structure(ph_novds, payload))
+    negs.append({"name": "reject/vds-absent", "alg": ALG_ES256, "tree_size_1": 7,
+                 "protected_header_hex": hx(ph_novds), "consistency_proof_hex": hx(proof_b8), "detached_payload_hex": hx(payload),
+                 "signature_hex": hx(sig_novds), "receipt_cbor_hex": hx(receipt_cbor(ph_novds, proof_b8, sig_novds)),
+                 "expect": {"result": "reject", "reason": "vds_unsupported"},
+                 "note": "{1: -7, -65933: 8} signed over the same payload; vds is required (D7)"})
     # (c) payload is sha256(concat) rather than the raw concat
     sig_h, _, _ = es_sign(sig_structure(ph8, hashlib.sha256(payload).digest()))
     negs.append({"name": "reject/payload-is-hashed-accumulator", "alg": ALG_ES256, "tree_size_1": 7,
@@ -537,28 +677,30 @@ def receipt_chains(db):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--go-kat")
+    ap.add_argument("--known-answers")
     a = ap.parse_args()
     db, tree, sizes = build_tree()
-    if a.go_kat:
-        check_against_go(tree, a.go_kat)
+    if a.known_answers:
+        check_against_known_answers(tree, a.known_answers)
     pairs = [pair_row(db, s1, s2) for s1 in [0] + sizes for s2 in sizes if s2 > s1]
     keys, rcpts, rneg = receipts(db)
     chains = receipt_chains(db)
     out = {
-        "version": 1,
-        "description": "Checkpoint receipt of consistency KAT over the canonical 39-node MMR: tree, size-driven fold (consistent_roots_for_sizes), rejected proof shapes, protected-header classes (ADR-0066 D9), and signed receipts under fixed test keys.",
+        "version": 2,
+        "description": "Checkpoint receipt of consistency KAT over the canonical 39-node MMR of draft-ietf-scitt-receipts-mmr-profile-01 (the working group's known-answer tree): tree, size-driven fold (consistent_roots_for_sizes), rejected proof shapes, protected-header classes (protocol ADR-0072 D6, D7), and signed receipts under fixed test keys.",
         "generator": "robinbryce/merkle-mountain-range-proofs scripts/gen_checkpoint_receipt_kat39.py",
         "conventions": {
             "hex": "unprefixed lowercase",
             "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
-            "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys ordered shorter-encoding-first then bytewise",
+            "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
+            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule of D6.2 likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
             "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
             "ks256": "ECDSA secp256k1 over keccak256(sig_structure); signature r||s||v, 65 bytes, v in {27, 28}; verifier recovers the address",
-            "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: bstr(consistency_proof)}}, null, bstr(signature)]; the single-proof form the receipts and receipt_negatives rows carry, and the form of every checkpoint sealed before the array form",
-            "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A verifier accepts both forms; a producer writes this one",
+            "trusted_vds": "receipt rows with tree_size_1 > 0 assume the verifier already trusts vds 3 (D7); a receipt with tree_size_1 = 0 has no trusted vds, the header's must be a supported value",
+            "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof)]}}, null, bstr(signature)]; the array of one, the form every sealed checkpoint carries and the form the receipts and receipt_negatives rows pin. A verifier accepts both forms; a producer writes the array. The bare form {-2: bstr(consistency_proof)} (protocol ADR-0066 D9) is pinned by the one receipts row es256/7-to-8-bare-proof",
+            "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A chain is the same form with more than one proof",
             "consistency_proof": "bstr(CBOR [tree_size_1, tree_size_2, [[bstr path node]...], [bstr right peak]...])",
         },
         "tree": tree,
