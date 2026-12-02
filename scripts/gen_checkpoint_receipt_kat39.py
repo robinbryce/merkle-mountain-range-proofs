@@ -441,6 +441,7 @@ def header_rows():
     rej("reject/truncated-before-break", "a4012619018b033a0001018c08" + "6161" + "9f00", "{..., \"a\": [_ 0}: the header ends before the break that closes the array", "truncated")
     # reject: encoding of the header itself
     rej("reject/non-shortest-key", "a301261a0000018b033a0001018c08", "key 395 as a 4-byte argument", "shortest_form")
+    rej("reject/negative-label-not-shortest", "a3012619018b03" + "3b000000000001018c" + "08", "{1: -7, 395: 3, -65933 as an 8-byte argument: 8}: a negative label is in shortest form too (ADR-0075 D2), though alg's negative value is read by value (D3); read by value, tree-size-2's label could appear twice, as 3a and 3b, in increasing bytewise order", "shortest_form")
     rej("reject/keys-reversed", "a33a0001018c0819018b030126", "keys in descending order", "key_order")
     rej("reject/tree-size-before-vds", "a301263a0001018c0819018b03", "-65933 (0x3a...) before 395 (0x19...)", "key_order")
     rej("reject/two-unread-labels-length-first-order", "a50126200018180019018b033a0001018c08",
@@ -489,6 +490,7 @@ def header_rows():
     assert by["reject/crit-lists-text-and-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_tstr("a"), cbor_int(7)]))]))
     assert by["reject/crit-lists-unimplemented-then-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7), cbor_int(4)])), (cbor_int(7), cbor_int(0))]))
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
+    assert by["reject/negative-label-not-shortest"] == H.replace("3a0001018c", "3b000000000001018c")
     # a row's class names its verdict, and no reason ADR-0075 retires survives
     for r in rows:
         cls, result = r["name"].split("/")[0], r["expect"]["result"]
