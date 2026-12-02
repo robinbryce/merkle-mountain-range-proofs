@@ -376,8 +376,10 @@ def header_rows():
     acc("read/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument: tree-size-2 is read by value")
     acc("read/non-shortest-value-1-byte", "a3012619018b033a0001018c1808", "size 8 as a 1-byte argument")
     acc("read/vds-1-byte-arg", "a3012619018b18033a0001018c08", "{1: -7, 395: 3 as a 1-byte argument, -65933: 8}: vds is read by value")
+    acc("read/alg-1-byte-arg", "a3013806" + VDS + SIZE8, "{1: -7 as a 1-byte argument, 395: 3, -65933: 8}: alg is read by value")
     acc("crit/lists-vds", "a4012602" + "8119018b" + VDS + SIZE8, "{1: -7, 2: [395], 395: 3, -65933: 8}: crit lists a label the verifier implements")
     acc("crit/indefinite-array-lists-vds", "a4012602" + "9f19018bff" + VDS + SIZE8, "{1: -7, 2: [_ 395], 395: 3, -65933: 8}: crit as an indefinite-length array, its labels read by value (ADR-0075 D3)")
+    acc("crit/non-shortest-label", "a4012602" + "811a0000018b" + VDS + SIZE8, "{1: -7, 2: [395 as a 4-byte argument], 395: 3, -65933: 8}: a label in crit is read by value, so it matches 395 though its bytes differ from the label's (ADR-0075 D3)")
     absent("absent/no-tree-size-label", "a2012619018b03", "{1: -7, 395: 3}: the pre-ADR-0066 header; no signed size")
     # reject: the nesting limit
     rej("reject/depth-17-arrays", under7(nest(17, ["array"])), "seventeen arrays: the integer sits at depth 17", "nesting_too_deep")
