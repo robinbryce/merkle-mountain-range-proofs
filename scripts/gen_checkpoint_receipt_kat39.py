@@ -376,6 +376,8 @@ def header_rows():
     acc("skip/depth-16-indefinite-arrays", under7(nest(16, ["indefinite-array"])), "sixteen indefinite-length arrays: each counts as its definite form does, so the integer sits at depth 16")
     acc("skip/depth-16-indefinite-maps", under7(nest(16, ["indefinite-map"])), "sixteen indefinite-length maps ({_ 0: ...}): each counts as its definite form does, its keys and values one deeper than the map, so the integer sits at depth 16")
     acc("skip/depth-16-indefinite-bstr", under7(nest(16, ["array"], "5f4101ff")), "sixteen arrays around an indefinite-length byte string of one chunk: the string sits at depth 16, and its chunk is part of it, adding no depth")
+    acc("skip/depth-16-empty-indefinite-array", under7(nest(16, ["array"], "9fff")), "sixteen arrays around an empty indefinite-length array: it counts as an empty definite array does, an item at depth 16 that holds nothing deeper, though its break comes only after its head")
+    acc("skip/depth-16-empty-indefinite-map", under7(nest(16, ["array"], "bfff")), "sixteen arrays around an empty indefinite-length map: an item at depth 16 that holds nothing deeper")
     # read: a value the verifier reads is read by value, whatever its encoding (ADR-0075 D3)
     acc("read/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument: tree-size-2 is read by value")
     acc("read/non-shortest-value-1-byte", "a3012619018b033a0001018c1808", "size 8 as a 1-byte argument")
@@ -471,6 +473,8 @@ def header_rows():
     assert by["skip/depth-16-indefinite-arrays"] == under7("9f" * 16 + "00" + "ff" * 16)
     assert by["reject/depth-17-indefinite-arrays"] == under7("9f" * 17 + "00" + "ff" * 17)
     assert by["skip/depth-16-indefinite-maps"] == under7("bf00" * 16 + "00" + "ff" * 16)
+    assert by["skip/depth-16-empty-indefinite-array"] == under7("81" * 16 + "9fff")
+    assert by["skip/depth-16-empty-indefinite-map"] == under7("81" * 16 + "bfff")
     assert by["reject/depth-17-indefinite-maps"] == under7("bf00" * 17 + "00" + "ff" * 17)
     assert by["reject/break-in-tag-in-indefinite-array"] == under7("9fc1ff")
     assert [by[f"reject/{k}-additional-info-28"] for k in ("nint", "bstr", "tstr", "array", "map", "tag")] \
