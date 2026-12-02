@@ -435,6 +435,7 @@ def header_rows():
     rej("reject/indefinite-bstr-text-chunk", under7("5f6161ff"), "{7: (_ \"a\")} under a byte-string head: a chunk of an indefinite-length string is a definite-length string of the same major type", "malformed")
     rej("reject/indefinite-tstr-bstr-chunk", under7("7f4101ff"), "{7: (_ h'01')} under a text-string head: a byte-string chunk in an indefinite-length text string", "malformed")
     rej("reject/indefinite-bstr-indefinite-chunk", under7("5f5fffff"), "{7: (_ (_ ))}: a chunk is never itself indefinite-length", "malformed")
+    rej("reject/indefinite-bstr-truncated-uint-chunk", "a4012619018b033a0001018c08" + "6161" + "5f1a0000", "{..., \"a\": (_ 0x1a 00 00}: in an indefinite-length byte string, a chunk of major type 0 whose 4-byte argument runs past the end of the header. A chunk's major type is checked from its first byte, before its head is read, as the header's and each label's are (ADR-0075 D1, D2), so malformed, not truncated", "malformed")
     rej("reject/uint-additional-info-31", under7("1f"), "{7: 0x1f}: additional information 31 on an unsigned integer", "malformed")
     rej("reject/nint-additional-info-31", under7("3f"), "{7: 0x3f}: additional information 31 on a negative integer", "malformed")
     rej("reject/tag-additional-info-31", under7("df00"), "{7: 0xdf 0x00}: additional information 31 on a tag", "malformed")
