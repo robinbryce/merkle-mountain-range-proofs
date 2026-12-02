@@ -403,6 +403,7 @@ def header_rows():
     rej("reject/crit-lists-text-and-absent-label", "a4012602" + "82616107" + VDS + SIZE8, "{1: -7, 2: [\"a\", 7], 395: 3, -65933: 8}: the text string \"a\" would be unsupported, but label 7 is absent, and presence is checked over the whole of crit before support (ADR-0075 D3)", "crit_invalid")
     rej("reject/crit-lists-unimplemented-then-absent-label", "a5012602" + "820704" + "0700" + VDS + SIZE8, "{1: -7, 2: [7, 4], 7: 0, 395: 3, -65933: 8}: label 7 is present but not implemented, and label 4 after it is absent; presence is checked over the whole of crit before support, not label by label, so crit is invalid", "crit_invalid")
     rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
+    rej("reject/crit-lists-byte-string", "a4012602" + "814161" + VDS + SIZE8, "{1: -7, 2: [h'61'], 395: 3, -65933: 8}: a byte string is not a label, so crit is invalid; only a text string in crit is unsupported without being compared (ADR-0072 D6.4, ADR-0075 D3), and a verifier that treats a string of either major type as one gives crit_unsupported", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     rej("reject/crit-lists-text-label", "a4012602" + "816161" + VDS + SIZE8, "{1: -7, 2: [\"a\"], ...}: a text string in crit names a label no Forestrie verifier implements, so it is unsupported without being compared with the header's labels; that \"a\" is absent does not make crit invalid (ADR-0075 D3)", "crit_unsupported")
     # reject: vds
@@ -494,6 +495,7 @@ def header_rows():
     assert by["reject/crit-lists-absent-unimplemented-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7)]))]))
     assert by["reject/crit-lists-text-and-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_tstr("a"), cbor_int(7)]))]))
     assert by["reject/crit-lists-unimplemented-then-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7), cbor_int(4)])), (cbor_int(7), cbor_int(0))]))
+    assert by["reject/crit-lists-byte-string"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_bstr(b"a")]))]))
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
     assert by["reject/vds-negative"] == H.replace(VDS, "19018b22")
     assert by["reject/negative-label-not-shortest"] == H.replace("3a0001018c", "3b000000000001018c")
