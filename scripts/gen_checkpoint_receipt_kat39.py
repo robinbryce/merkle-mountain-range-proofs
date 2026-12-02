@@ -11,7 +11,8 @@ an 8-byte big-endian integer as its entry-digest. Sections:
   consistency_pairs    consistent_roots_for_sizes on every ordered pair of
                        complete sizes (210) plus the 21 from-empty pairs
   consistency_negatives  proof shapes every verifier MUST reject
-  protected_headers    protected-header byte classes (protocol ADR-0072 D6, D7)
+  protected_headers    protected-header byte classes (protocol ADR-0072 D6 as
+                       ADR-0075 amends it, and D7)
   keys, receipts, receipt_negatives  signed receipts under fixed test keys
   receipt_chains       receipts relaying several consistency proofs under
                        one signature (ADR-0066 D2)
@@ -256,10 +257,12 @@ def negatives(db):
 
 
 # --------------------------------------------------------------------------
-# protected-header classes (protocol ADR-0072 D6, D7): core deterministic
-# CBOR in bytewise key order; integer or text-string labels; an unread label
-# is skipped whatever its value's type, its value checked at every depth and
-# nested at most 16 deep; crit read; vds compared with the trusted value 3
+# protected-header classes (protocol ADR-0072 D6 as ADR-0075 amends it, D7):
+# the map head and its labels in shortest form, the labels in bytewise order,
+# each an integer within int64 or a definite-length text string; the value of
+# an unread label stepped over whatever its type, checked only as well formed
+# and nested at most 16 deep; a value the verifier reads read by value,
+# whatever its encoding; crit read; vds compared with the trusted value 3
 # --------------------------------------------------------------------------
 
 def header_rows():
@@ -282,11 +285,18 @@ def header_rows():
 
     def nest(depth, kinds, inner="00"):
         """`depth` containers around `inner`, cycling through `kinds`: the
-        outermost is the label's value (depth 0), so `inner` sits at `depth`."""
+        outermost is the label's value (depth 0), so `inner` sits at `depth`.
+        An indefinite-length array opens with 9f and closes with a break, and
+        an indefinite-length map ({_ 0: ...}) opens with bf 00."""
         out = inner
         for d in reversed(range(depth)):
             k = kinds[d % len(kinds)]
-            out = {"array": "81", "map": "a100", "tag": "c1"}[k] + out
+            if k == "indefinite-array":
+                out = "9f" + out + "ff"
+            elif k == "indefinite-map":
+                out = "bf00" + out + "ff"
+            else:
+                out = {"array": "81", "map": "a100", "tag": "c1"}[k] + out
         return out
 
     acc("canonical/size-8", H, "the sealer's ES256 header, size 8 as a 1-byte uint")
@@ -306,7 +316,7 @@ def header_rows():
     acc("skip/mt7-simple-16", under7("f0"), "{7: simple(16)}; a one-byte unassigned simple value (0 to 19) is well formed")
     acc("skip/mt7-simple-40", under7("f828"), "{7: simple(40)}")
     acc("skip/mt7-half-float-1.0", under7("f93c00"), "{7: 1.0} as a half float, its shortest form")
-    acc("skip/mt7-half-nan", under7("f97e00"), "{7: NaN} as f9 7e00, the one NaN encoding allowed")
+    acc("skip/mt7-half-nan", under7("f97e00"), "{7: NaN} as f9 7e00, the NaN core deterministic encoding writes")
     acc("skip/mt7-half-inf", under7("f97c00"), "{7: Infinity} as a half float")
     acc("skip/mt7-double-float-1e300", under7("fb7e37e43c8800759c"), "{7: 1e300}; no shorter form preserves the value")
     acc("skip/mt7-single-100000", under7("fa47c35000"), "{7: 100000.0} as a single, its shortest form: 100000 is beyond a half's largest finite value, 65504")
@@ -314,15 +324,15 @@ def header_rows():
     acc("skip/mt7-single-1.1", under7("fa3f8ccccd"), "{7: 1.1} as a single; a half does not hold it and the exponent is in a half's range")
     acc("skip/mt7-double-0.1", under7("fb3fb999999999999a"), "{7: 0.1} as a double; a single does not hold it and the exponent is in a single's range")
     acc("skip/mt7-single-subnormal-not-half", under7("fa33c00000"), "{7: 1.5 * 2^-24} as a single; below a half's subnormal precision, so no half holds it")
-    acc("skip/uint-beyond-int64-under-unread-label", under7("1b8000000000000000"), "{7: 2^63}; D6.3 skips an unread label's value whatever it holds, the int64 rule of D6.2 applies to labels only")
+    acc("skip/uint-beyond-int64-under-unread-label", under7("1b8000000000000000"), "{7: 2^63}; an unread label's value is stepped over whatever it holds (ADR-0075 D1), and the int64 rule applies to labels only (D2)")
     acc("skip/nint-beyond-int64-under-unread-label", under7("3bffffffffffffffff"), "{7: -2^64}")
     acc("skip/nested-map-key-beyond-int64", under7("a11b800000000000000000"), "{7: {2^63: 0}}; a map key below an unread label is any item")
     acc("skip/array-under-unread-label", under7("80"), "{7: []}")
     acc("skip/map-under-unread-label", under7("a0"), "{7: {}}")
-    acc("skip/tag-under-unread-label", under7("c108"), "{7: 1(8)}; tags are not interpreted, their content is checked as an item")
-    acc("skip/bignum-with-leading-zero", under7("c2420001"), "{7: 2(h'0001')}; the content of a bignum tag is checked as a byte string only")
-    acc("skip/nested-containers", under7("8301a161614101c120"), "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item checked, none read")
-    acc("skip/nested-map-bstr-key", under7("a1410100"), "{7: {h'01': 0}}; below an unread label a map key is any item, D6.2's label-type rule does not apply")
+    acc("skip/tag-under-unread-label", under7("c108"), "{7: 1(8)}; tags are not interpreted, their content is stepped over as an item")
+    acc("skip/bignum-with-leading-zero", under7("c2420001"), "{7: 2(h'0001')}; the content of a bignum tag is stepped over as a byte string, not read as a number")
+    acc("skip/nested-containers", under7("8301a161614101c120"), "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item stepped over, none read")
+    acc("skip/nested-map-bstr-key", under7("a1410100"), "{7: {h'01': 0}}; below an unread label a map key is any item, the label-type rule of ADR-0075 D2 does not apply")
     acc("skip/nested-map-array-key", under7("a18000"), "{7: {[]: 0}}; an array as a map key below an unread label")
     acc("skip/text-string-label", H[:1] + "4" + H[2:] + "616100", "{1: -7, 395: 3, -65933: 8, \"a\": 0}; a text-string label (RFC 9052 section 3) sorts after every integer label bytewise")
     acc("skip/two-text-labels-in-order", "a5012619018b033a0001018c08616100616200", "{1: -7, 395: 3, -65933: 8, \"a\": 0, \"b\": 0}; text labels in bytewise order")
@@ -331,17 +341,64 @@ def header_rows():
     acc("skip/depth-16-arrays", under7(nest(16, ["array"])), "{7: [[...[0]...]]}: sixteen arrays, so the integer sits at depth 16, the deepest allowed (the value is depth 0)")
     acc("skip/depth-16-empty-array", under7(nest(16, ["array"], "80")), "sixteen arrays around an empty array: the empty array is an item at depth 16 and holds nothing deeper")
     acc("skip/depth-16-mixed", under7(nest(16, ["array", "map", "tag"])), "arrays, maps ({0: ...}) and tags (1(...)) in turn, sixteen deep, the integer at depth 16")
+    # skip: what is not checked in an unread label's value (ADR-0075 D1, D5):
+    # float form, head length, definite lengths, nested map keys and UTF-8
+    acc("skip/mt7-single-float-1.0", under7("fa3f800000"), "{7: 1.0} as a single, though a half holds it: a float's form is not checked")
+    acc("skip/mt7-double-float-1.0", under7("fb3ff0000000000000"), "{7: 1.0} as a double")
+    acc("skip/mt7-double-100000", under7("fb40f86a0000000000"), "{7: 100000.0} as a double, though a single holds it")
+    acc("skip/mt7-double-nan", under7("fb7ff8000000000000"), "{7: NaN} as a double: a NaN's form is not checked")
+    acc("skip/mt7-half-nan-payload", under7("f97e01"), "{7: NaN} with a payload, as a half float")
+    acc("skip/mt7-half-nan-negative", under7("f9fe00"), "{7: negative NaN} as a half float")
+    acc("skip/nested-half-signalling-nan", under7("81f97c01"), "{7: [signalling NaN as a half float]}")
+    acc("skip/mt7-single-subnormal-half", under7("fa33800000"), "{7: 2^-24} as a single, though a half holds it as a subnormal")
+    acc("skip/mt7-single-inf", under7("fa7f800000"), "{7: Infinity} as a single")
+    acc("skip/mt7-double-inf", under7("fb7ff0000000000000"), "{7: Infinity} as a double")
+    acc("skip/nested-single-float-1.0", under7("81fa3f800000"), "{7: [1.0 as a single]}")
+    acc("skip/nested-non-shortest-int", under7("811800"), "{7: [0 as a 1-byte argument]}: the length of a head is not checked")
+    acc("skip/array-count-not-shortest", under7("980100"), "{7: [0]} with the array count as a 1-byte argument")
+    acc("skip/map-count-not-shortest", under7("b8010000"), "{7: {0: 0}} with the map count as a 1-byte argument")
+    acc("skip/bstr-length-not-shortest", under7("580101"), "{7: h'01'} with the byte-string length as a 1-byte argument")
+    acc("skip/tstr-length-not-shortest", under7("780161"), "{7: \"a\"} with the text-string length as a 1-byte argument")
+    acc("skip/negative-int-not-shortest", under7("3800"), "{7: -1} with the negative integer's argument as 1 byte")
+    acc("skip/tag-head-not-shortest", under7("d80108"), "{7: 1(8)} with the tag number as a 1-byte argument")
+    acc("skip/indefinite-bstr", under7("5f4101ff"), "{7: (_ h'01')}: an indefinite-length byte string of one chunk")
+    acc("skip/indefinite-tstr", under7("7f6161ff"), "{7: (_ \"a\")}: an indefinite-length text string of one chunk")
+    acc("skip/nested-indefinite-array", under7("819fff"), "{7: [[_ ]]}: an indefinite-length array below the label")
+    acc("skip/nested-map-key-order", under7("a202000100"), "{7: {2: 0, 1: 0}}: the key order of a nested map is not checked")
+    acc("skip/nested-duplicate-key", under7("a201000100"), "{7: {1: 0, 1: 0}}: a key repeated in a nested map is not looked for (ADR-0075 D5)")
+    acc("skip/nested-invalid-utf8", under7("8161ff"), "{7: [tstr(0xff)]}: text is not checked as UTF-8")
+    acc("skip/invalid-utf8-under-unread-label", under7("61ff"), "{7: tstr(0xff)}")
+    acc("skip/cwt-claims-keys-out-of-order", "a401260f" + "a2" + hx(cbor_int(2) + cbor_tstr("sub") + cbor_int(1) + cbor_tstr("iss")) + VDS + SIZE8,
+        "{1: -7, 15: {2: \"sub\", 1: \"iss\"}, 395: 3, -65933: 8}: CWT Claims (label 15) with its keys out of order, stepped over")
+    # skip: indefinite lengths under an unread label (ADR-0075 D1)
+    acc("skip/indefinite-map", under7("bf0000ff"), "{7: {_ 0: 0}}: an indefinite-length map under an unread label; the header's own map head stays definite (reject/indefinite-map)")
+    acc("skip/indefinite-bstr-no-chunks", under7("5fff"), "{7: (_ )}: an indefinite-length byte string of no chunks")
+    acc("skip/depth-16-indefinite-arrays", under7(nest(16, ["indefinite-array"])), "sixteen indefinite-length arrays: each counts as its definite form does, so the integer sits at depth 16")
+    acc("skip/depth-16-indefinite-maps", under7(nest(16, ["indefinite-map"])), "sixteen indefinite-length maps ({_ 0: ...}): each counts as its definite form does, its keys and values one deeper than the map, so the integer sits at depth 16")
+    acc("skip/depth-16-indefinite-bstr", under7(nest(16, ["array"], "5f4101ff")), "sixteen arrays around an indefinite-length byte string of one chunk: the string sits at depth 16, and its chunk is part of it, adding no depth")
+    # read: a value the verifier reads is read by value, whatever its encoding (ADR-0075 D3)
+    acc("read/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument: tree-size-2 is read by value")
+    acc("read/non-shortest-value-1-byte", "a3012619018b033a0001018c1808", "size 8 as a 1-byte argument")
+    acc("read/vds-1-byte-arg", "a3012619018b18033a0001018c08", "{1: -7, 395: 3 as a 1-byte argument, -65933: 8}: vds is read by value")
+    acc("read/alg-1-byte-arg", "a3013806" + VDS + SIZE8, "{1: -7 as a 1-byte argument, 395: 3, -65933: 8}: alg is read by value")
     acc("crit/lists-vds", "a4012602" + "8119018b" + VDS + SIZE8, "{1: -7, 2: [395], 395: 3, -65933: 8}: crit lists a label the verifier implements")
+    acc("crit/indefinite-array-lists-vds", "a4012602" + "9f19018bff" + VDS + SIZE8, "{1: -7, 2: [_ 395], 395: 3, -65933: 8}: crit as an indefinite-length array, its labels read by value (ADR-0075 D3)")
+    acc("crit/non-shortest-label", "a4012602" + "811a0000018b" + VDS + SIZE8, "{1: -7, 2: [395 as a 4-byte argument], 395: 3, -65933: 8}: a label in crit is read by value, so it matches 395 though its bytes differ from the label's (ADR-0075 D3)")
     absent("absent/no-tree-size-label", "a2012619018b03", "{1: -7, 395: 3}: the pre-ADR-0066 header; no signed size")
     # reject: the nesting limit
     rej("reject/depth-17-arrays", under7(nest(17, ["array"])), "seventeen arrays: the integer sits at depth 17", "nesting_too_deep")
     rej("reject/depth-17-mixed", under7(nest(17, ["array", "map", "tag"])), "arrays, maps and tags in turn, seventeen deep", "nesting_too_deep")
+    rej("reject/depth-17-indefinite-arrays", under7(nest(17, ["indefinite-array"])), "seventeen indefinite-length arrays: the integer sits at depth 17", "nesting_too_deep")
+    rej("reject/depth-17-indefinite-maps", under7(nest(17, ["indefinite-map"])), "seventeen indefinite-length maps: the integer sits at depth 17", "nesting_too_deep")
     # reject: crit
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
     rej("reject/crit-lists-absent-label", "a302810119018b033a0001018c08", "{2: [1], 395: 3, -65933: 8}: crit lists label 1, which is implemented but absent", "crit_invalid")
+    rej("reject/crit-lists-absent-unimplemented-label", "a4012602" + "8107" + VDS + SIZE8, "{1: -7, 2: [7], 395: 3, -65933: 8}: crit lists label 7, which is absent and not implemented; presence is checked before support, so crit is invalid, not unsupported", "crit_invalid")
+    rej("reject/crit-lists-text-and-absent-label", "a4012602" + "82616107" + VDS + SIZE8, "{1: -7, 2: [\"a\", 7], 395: 3, -65933: 8}: the text string \"a\" would be unsupported, but label 7 is absent, and presence is checked over the whole of crit before support (ADR-0075 D3)", "crit_invalid")
     rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
+    rej("reject/crit-lists-text-label", "a4012602" + "816161" + VDS + SIZE8, "{1: -7, 2: [\"a\"], ...}: a text string in crit names a label no Forestrie verifier implements, so it is unsupported without being compared with the header's labels; that \"a\" is absent does not make crit invalid (ADR-0075 D3)", "crit_unsupported")
     # reject: vds
     rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
     rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it; a value that is not an integer is unsupported, not mismatched", "vds_unsupported")
@@ -351,43 +408,31 @@ def header_rows():
     rej("reject/text-string-label-length-first-order", "a40126616100" + VDS + SIZE8, "{1: -7, \"a\": 0, 395: 3, -65933: 8}: \"a\" (0x6161) sorts after 0x3a, not by its length", "key_order")
     rej("reject/duplicate-text-label", "a5012619018b033a0001018c08616100616100", "{..., \"a\": 0, \"a\": 0}: a text label twice", "duplicate_key")
     rej("reject/text-labels-out-of-order", "a5012619018b033a0001018c08616200616100", "{..., \"b\": 0, \"a\": 0}: text labels out of bytewise order", "key_order")
-    rej("reject/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label must be valid UTF-8", "invalid_utf8")
+    acc("skip/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label is compared by its bytes and not checked as UTF-8 (ADR-0075 D2)")
+    rej("reject/indefinite-text-label", "a4012619018b033a0001018c08" + "7f6161ff" + "00", "{..., (_ \"a\"): 0}: a text label has a definite length (ADR-0075 D2)", "indefinite_length")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
     acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
     acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
     rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
     rej("reject/negative-label-beyond-int64", "a4012619018b033a0001018c083b800000000000000000", "label -2^63-1", "key_beyond_int64")
-    # reject: floats not in their shortest form
-    rej("reject/mt7-single-float-1.0", under7("fa3f800000"), "1.0 as a single; a half preserves the value", "shortest_form")
-    rej("reject/mt7-double-float-1.0", under7("fb3ff0000000000000"), "1.0 as a double", "shortest_form")
-    rej("reject/mt7-double-100000", under7("fb40f86a0000000000"), "100000.0 as a double; a single holds it", "shortest_form")
-    rej("reject/mt7-double-nan", under7("fb7ff8000000000000"), "NaN as a double; NaN is allowed only as f9 7e00", "shortest_form")
-    rej("reject/mt7-half-nan-payload", under7("f97e01"), "NaN with a payload as a half float; NaN is allowed only as f9 7e00", "shortest_form")
-    rej("reject/mt7-half-nan-negative", under7("f9fe00"), "negative NaN as a half float", "shortest_form")
-    rej("reject/nested-half-signalling-nan", under7("81f97c01"), "{7: [signalling NaN as a half float]}", "shortest_form")
-    rej("reject/mt7-single-subnormal-half", under7("fa33800000"), "2^-24 as a single; a half holds it as a subnormal", "shortest_form")
-    rej("reject/mt7-single-inf", under7("fa7f800000"), "Infinity as a single", "shortest_form")
-    rej("reject/mt7-double-inf", under7("fb7ff0000000000000"), "Infinity as a double", "shortest_form")
-    # reject: checks below the value of an unread label
-    rej("reject/nested-non-shortest-int", under7("811800"), "{7: [0 as a 1-byte argument]}", "shortest_form")
-    rej("reject/array-count-not-shortest", under7("980100"), "{7: [0]} with the array count as a 1-byte argument", "shortest_form")
-    rej("reject/map-count-not-shortest", under7("b8010000"), "{7: {0: 0}} with the map count as a 1-byte argument", "shortest_form")
-    rej("reject/bstr-length-not-shortest", under7("580101"), "{7: h'01'} with the byte-string length as a 1-byte argument", "shortest_form")
-    rej("reject/tstr-length-not-shortest", under7("780161"), "{7: \"a\"} with the text-string length as a 1-byte argument", "shortest_form")
-    rej("reject/negative-int-not-shortest", under7("3800"), "{7: -1} with the negative integer's argument as 1 byte", "shortest_form")
-    rej("reject/indefinite-bstr", under7("5f4101ff"), "{7: (_ h'01')}: an indefinite-length byte string of one chunk", "indefinite_length")
-    rej("reject/indefinite-tstr", under7("7f6161ff"), "{7: (_ \"a\")}: an indefinite-length text string of one chunk", "indefinite_length")
-    rej("reject/nested-single-float-1.0", under7("81fa3f800000"), "{7: [1.0 as a single]}", "shortest_form")
-    rej("reject/tag-head-not-shortest", under7("d80108"), "{7: 1(8)} with the tag number as a 1-byte argument", "shortest_form")
-    rej("reject/nested-map-key-order", under7("a202000100"), "{7: {2: 0, 1: 0}}: keys out of bytewise order below the label", "key_order")
-    rej("reject/nested-duplicate-key", under7("a201000100"), "{7: {1: 0, 1: 0}}", "duplicate_key")
-    rej("reject/nested-invalid-utf8", under7("8161ff"), "{7: [tstr(0xff)]}", "invalid_utf8")
-    rej("reject/nested-indefinite-array", under7("819fff"), "{7: [[_ ]]}: an indefinite-length array below the label", "indefinite_length")
+    # reject: an unread label's value that is not well formed (ADR-0075 D1)
     rej("reject/nested-two-byte-simple-below-32", under7("81f81f"), "{7: [simple(31) in two bytes]}", "malformed")
-    rej("reject/invalid-utf8-under-unread-label", under7("61ff"), "{7: tstr(0xff)}; text strings must be valid UTF-8", "invalid_utf8")
+    rej("reject/break-under-unread-label", under7("ff"), "{7: break}: a break code with nothing open", "malformed")
+    rej("reject/break-in-definite-array", under7("9f81ffff"), "{7: [_ [break]]}: the break sits in a definite-length array, so it closes nothing, though an indefinite-length array is open around it", "malformed")
+    rej("reject/break-in-tag-in-indefinite-array", under7("9fc1ff"), "{7: [_ 1(break)]}: the break is a tag's content, so it closes nothing, though an indefinite-length array is open around the tag (RFC 8949 Appendix F, a break in a tag)", "malformed")
+    rej("reject/indefinite-map-odd-at-break", under7("bf00ff"), "{7: {_ 0: break}}: an indefinite-length map holding a key and no value at its break", "malformed")
+    rej("reject/indefinite-bstr-text-chunk", under7("5f6161ff"), "{7: (_ \"a\")} under a byte-string head: a chunk of an indefinite-length string is a definite-length string of the same major type", "malformed")
+    rej("reject/indefinite-tstr-bstr-chunk", under7("7f4101ff"), "{7: (_ h'01')} under a text-string head: a byte-string chunk in an indefinite-length text string", "malformed")
+    rej("reject/indefinite-bstr-indefinite-chunk", under7("5f5fffff"), "{7: (_ (_ ))}: a chunk is never itself indefinite-length", "malformed")
+    rej("reject/uint-additional-info-31", under7("1f"), "{7: 0x1f}: additional information 31 on an unsigned integer", "malformed")
+    rej("reject/nint-additional-info-31", under7("3f"), "{7: 0x3f}: additional information 31 on a negative integer", "malformed")
+    rej("reject/tag-additional-info-31", under7("df00"), "{7: 0xdf 0x00}: additional information 31 on a tag", "malformed")
+    rej("reject/uint-additional-info-28", under7("1c"), "{7: 0x1c}: reserved additional information (28 to 30) under an unread label", "malformed")
+    for mt, kind in ((1, "nint"), (2, "bstr"), (3, "tstr"), (4, "array"), (5, "map"), (6, "tag")):
+        h = f"{(mt << 5) | 28:02x}"
+        rej(f"reject/{kind}-additional-info-28", under7(h), f"{{7: 0x{h}}}: reserved additional information on major type {mt}", "malformed")
+    rej("reject/truncated-before-break", "a4012619018b033a0001018c08" + "6161" + "9f00", "{..., \"a\": [_ 0}: the header ends before the break that closes the array", "truncated")
     # reject: encoding of the header itself
-    rej("reject/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument", "shortest_form")
-    rej("reject/non-shortest-value-1-byte", "a3012619018b033a0001018c1808", "size 8 as a 1-byte argument", "shortest_form")
     rej("reject/non-shortest-key", "a301261a0000018b033a0001018c08", "key 395 as a 4-byte argument", "shortest_form")
     rej("reject/keys-reversed", "a33a0001018c0819018b030126", "keys in descending order", "key_order")
     rej("reject/tree-size-before-vds", "a301263a0001018c0819018b03", "-65933 (0x3a...) before 395 (0x19...)", "key_order")
@@ -423,6 +468,22 @@ def header_rows():
     assert by["skip/text-string-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_tstr("a"), cbor_int(0))]))
     assert by["crit/lists-vds"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(LABEL_VDS)]))]))
     assert by["skip/depth-16-arrays"] == under7("81" * 16 + "00")
+    assert by["skip/depth-16-indefinite-arrays"] == under7("9f" * 16 + "00" + "ff" * 16)
+    assert by["reject/depth-17-indefinite-arrays"] == under7("9f" * 17 + "00" + "ff" * 17)
+    assert by["skip/depth-16-indefinite-maps"] == under7("bf00" * 16 + "00" + "ff" * 16)
+    assert by["reject/depth-17-indefinite-maps"] == under7("bf00" * 17 + "00" + "ff" * 17)
+    assert by["reject/break-in-tag-in-indefinite-array"] == under7("9fc1ff")
+    assert [by[f"reject/{k}-additional-info-28"] for k in ("nint", "bstr", "tstr", "array", "map", "tag")] \
+        == [under7(h) for h in ("3c", "5c", "7c", "9c", "bc", "dc")]
+    assert by["skip/cwt-claims-keys-out-of-order"] == "a401260fa20263737562016369737319018b033a0001018c08"
+    assert by["reject/crit-lists-absent-unimplemented-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7)]))]))
+    assert by["reject/crit-lists-text-and-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_tstr("a"), cbor_int(7)]))]))
+    assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
+    # a row's class names its verdict, and no reason ADR-0075 retires survives
+    for r in rows:
+        cls, result = r["name"].split("/")[0], r["expect"]["result"]
+        assert (cls == "reject") == (result == "reject") and (cls == "absent") == (result == "absent"), r["name"]
+        assert r["expect"].get("reason") != "invalid_utf8", r["name"]
     return rows
 
 
@@ -686,14 +747,14 @@ def main():
     keys, rcpts, rneg = receipts(db)
     chains = receipt_chains(db)
     out = {
-        "version": 2,
-        "description": "Checkpoint receipt of consistency KAT over the canonical 39-node MMR of draft-ietf-scitt-receipts-mmr-profile-01 (the working group's known-answer tree): tree, size-driven fold (consistent_roots_for_sizes), rejected proof shapes, protected-header classes (protocol ADR-0072 D6, D7), and signed receipts under fixed test keys.",
+        "version": 3,
+        "description": "Checkpoint receipt of consistency KAT over the canonical 39-node MMR of draft-ietf-scitt-receipts-mmr-profile-01 (the working group's known-answer tree): tree, size-driven fold (consistent_roots_for_sizes), rejected proof shapes, protected-header classes (protocol ADR-0072 D6 as ADR-0075 amends it, and D7), and signed receipts under fixed test keys.",
         "generator": "robinbryce/merkle-mountain-range-proofs scripts/gen_checkpoint_receipt_kat39.py",
         "conventions": {
             "hex": "unprefixed lowercase",
             "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
             "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-            "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule of D6.2 likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
+            "header_verdicts": "decode under protocol ADR-0072 D6 as ADR-0075 amends it: the map head definite and in shortest form, the map filling the protected byte string; each label in shortest form, an integer within int64 or a definite-length text string, compared by its bytes and never checked as UTF-8, the labels strictly increasing in bytewise order (ADR-0075 D2); the value of every label stepped over, checked only as well-formed CBOR (RFC 8949 section 3 and Appendix F) nesting at most 16 deep, the value at depth 0, an indefinite-length array or map counting as its definite form does and the chunks of an indefinite-length string adding no depth (D1); a value the verifier reads (alg, crit, vds, tree-size-2) read by value, whatever its encoding (D3). Then compare vds with the trusted value 3 (ADR-0072 D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, definite or indefinite, of integer labels each present in the header or text strings, then every listed label must be implemented; a text string names a label no Forestrie verifier implements, so it is unsupported and never compared with the header's labels), then read tree-size-2 (-65933); the label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
             "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
