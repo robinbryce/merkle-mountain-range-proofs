@@ -412,6 +412,7 @@ def header_rows():
     rej("reject/text-labels-out-of-order", "a5012619018b033a0001018c08616200616100", "{..., \"b\": 0, \"a\": 0}: text labels out of bytewise order", "key_order")
     acc("skip/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label is compared by its bytes and not checked as UTF-8 (ADR-0075 D2)")
     rej("reject/indefinite-text-label", "a4012619018b033a0001018c08" + "7f6161ff" + "00", "{..., (_ \"a\"): 0}: a text label has a definite length (ADR-0075 D2)", "indefinite_length")
+    rej("reject/text-label-length-not-shortest", "a4012619018b033a0001018c08" + "780161" + "00", "{..., \"a\" with its length as a 1-byte argument (78 01 61): 0}: a text label is in shortest form (ADR-0075 D2), or \"a\" could appear twice, as 61 61 and 78 01 61, in increasing bytewise order", "shortest_form")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
     acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
     acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
