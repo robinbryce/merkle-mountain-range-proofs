@@ -394,6 +394,8 @@ def header_rows():
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
     rej("reject/crit-lists-absent-label", "a302810119018b033a0001018c08", "{2: [1], 395: 3, -65933: 8}: crit lists label 1, which is implemented but absent", "crit_invalid")
+    rej("reject/crit-lists-absent-unimplemented-label", "a4012602" + "8107" + VDS + SIZE8, "{1: -7, 2: [7], 395: 3, -65933: 8}: crit lists label 7, which is absent and not implemented; presence is checked before support, so crit is invalid, not unsupported", "crit_invalid")
+    rej("reject/crit-lists-text-and-absent-label", "a4012602" + "82616107" + VDS + SIZE8, "{1: -7, 2: [\"a\", 7], 395: 3, -65933: 8}: the text string \"a\" would be unsupported, but label 7 is absent, and presence is checked over the whole of crit before support (ADR-0075 D3)", "crit_invalid")
     rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     rej("reject/crit-lists-text-label", "a4012602" + "816161" + VDS + SIZE8, "{1: -7, 2: [\"a\"], ...}: a text string in crit names a label no Forestrie verifier implements, so it is unsupported without being compared with the header's labels; that \"a\" is absent does not make crit invalid (ADR-0075 D3)", "crit_unsupported")
@@ -474,6 +476,8 @@ def header_rows():
     assert [by[f"reject/{k}-additional-info-28"] for k in ("nint", "bstr", "tstr", "array", "map", "tag")] \
         == [under7(h) for h in ("3c", "5c", "7c", "9c", "bc", "dc")]
     assert by["skip/cwt-claims-keys-out-of-order"] == "a401260fa20263737562016369737319018b033a0001018c08"
+    assert by["reject/crit-lists-absent-unimplemented-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7)]))]))
+    assert by["reject/crit-lists-text-and-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_tstr("a"), cbor_int(7)]))]))
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
     # a row's class names its verdict, and no reason ADR-0075 retires survives
     for r in rows:
