@@ -418,6 +418,7 @@ def header_rows():
     rej("reject/text-label-length-not-shortest", "a4012619018b033a0001018c08" + "780161" + "00", "{..., \"a\" with its length as a 1-byte argument (78 01 61): 0}: a text label is in shortest form (ADR-0075 D2), or \"a\" could appear twice, as 61 61 and 78 01 61, in increasing bytewise order", "shortest_form")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
     rej("reject/indefinite-array-label", "a4012619018b033a0001018c08" + "9fff" + "00", "{..., [_ ]: 0}: an indefinite-length array is not a label whatever its head; indefinite_length is for the map and a text label only (ADR-0075 D2)", "label_type")
+    rej("reject/break-as-label", H[:1] + "4" + H[2:] + "ff00", "{..., break: 0}: a label's major type is checked from its first byte before its head is read, so ff, major type 7, is label_type, not malformed (ADR-0075 D2)", "label_type")
     acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
     acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
     rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
@@ -461,6 +462,8 @@ def header_rows():
     # reject: malformed
     rej("reject/header-map-count-not-shortest", "b803012619018b033a0001018c08", "the protected header's map count as a 1-byte argument", "shortest_form")
     rej("reject/indefinite-map", "bf012619018b033a0001018c08ff", "indefinite-length map", "indefinite_length")
+    rej("reject/header-indefinite-array", "9fff", "an empty indefinite-length array, not a map: the header's major type is checked from its first byte before its head is read, so it is malformed, not indefinite_length (ADR-0075 D2)", "malformed")
+    rej("reject/header-array-head-not-shortest", "9800", "an empty array with its count as a 1-byte argument, not a map: malformed, not shortest_form, as the type comes before the head (ADR-0075 D2)", "malformed")
     rej("reject/mt7-additional-info-28", "a3012619018b033a0001018cfc", "reserved additional information", "malformed")
     rej("reject/mt7-break-as-value", "a3012619018b033a0001018cff", "break code as a value", "malformed")
     rej("reject/mt7-two-byte-simple-below-32", "a3012619018b033a0001018cf81f", "two-byte simple value 31", "malformed")
@@ -491,6 +494,7 @@ def header_rows():
     assert by["reject/crit-lists-unimplemented-then-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7), cbor_int(4)])), (cbor_int(7), cbor_int(0))]))
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
     assert by["reject/negative-label-not-shortest"] == H.replace("3a0001018c", "3b000000000001018c")
+    assert by["reject/break-as-label"] == "a4012619018b033a0001018c08ff00"
     # a row's class names its verdict, and no reason ADR-0075 retires survives
     for r in rows:
         cls, result = r["name"].split("/")[0], r["expect"]["result"]
