@@ -408,6 +408,8 @@ def header_rows():
     rej("reject/crit-lists-text-label", "a4012602" + "816161" + VDS + SIZE8, "{1: -7, 2: [\"a\"], ...}: a text string in crit names a label no Forestrie verifier implements, so it is unsupported without being compared with the header's labels; that \"a\" is absent does not make crit invalid (ADR-0075 D3)", "crit_unsupported")
     # reject: vds
     rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
+    rej("reject/header-empty-map", "a0", "{}: the empty map carries no vds", "vds_unsupported")
+    rej("reject/header-empty-bstr", "", "h'': a zero-length protected header is the empty map (RFC 9052 section 3), so it fails as a0 does, with no vds, not as truncated (ADR-0075 D2)", "vds_unsupported")
     rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it; a value that is not an integer is unsupported, not mismatched", "vds_unsupported")
     rej("reject/vds-tagged", "a3012619018bc1033a0001018c08", "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3; unsupported, not mismatched", "vds_unsupported")
     rej("reject/vds-2", "a3012619018b023a0001018c08", "{1: -7, 395: 2, -65933: 8}: the trusted vds is 3", "vds_mismatch")
