@@ -412,9 +412,12 @@ def header_rows():
     rej("reject/break-in-definite-array", under7("9f81ffff"), "{7: [_ [break]]}: the break sits in a definite-length array, so it closes nothing, though an indefinite-length array is open around it", "malformed")
     rej("reject/indefinite-map-odd-at-break", under7("bf00ff"), "{7: {_ 0: break}}: an indefinite-length map holding a key and no value at its break", "malformed")
     rej("reject/indefinite-bstr-text-chunk", under7("5f6161ff"), "{7: (_ \"a\")} under a byte-string head: a chunk of an indefinite-length string is a definite-length string of the same major type", "malformed")
+    rej("reject/indefinite-tstr-bstr-chunk", under7("7f4101ff"), "{7: (_ h'01')} under a text-string head: a byte-string chunk in an indefinite-length text string", "malformed")
     rej("reject/indefinite-bstr-indefinite-chunk", under7("5f5fffff"), "{7: (_ (_ ))}: a chunk is never itself indefinite-length", "malformed")
     rej("reject/uint-additional-info-31", under7("1f"), "{7: 0x1f}: additional information 31 on an unsigned integer", "malformed")
+    rej("reject/nint-additional-info-31", under7("3f"), "{7: 0x3f}: additional information 31 on a negative integer", "malformed")
     rej("reject/tag-additional-info-31", under7("df00"), "{7: 0xdf 0x00}: additional information 31 on a tag", "malformed")
+    rej("reject/uint-additional-info-28", under7("1c"), "{7: 0x1c}: reserved additional information (28 to 30) under an unread label", "malformed")
     rej("reject/truncated-before-break", "a4012619018b033a0001018c08" + "6161" + "9f00", "{..., \"a\": [_ 0}: the header ends before the break that closes the array", "truncated")
     # reject: encoding of the header itself
     rej("reject/non-shortest-key", "a301261a0000018b033a0001018c08", "key 395 as a 4-byte argument", "shortest_form")
