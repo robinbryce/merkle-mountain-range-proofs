@@ -286,12 +286,15 @@ def header_rows():
     def nest(depth, kinds, inner="00"):
         """`depth` containers around `inner`, cycling through `kinds`: the
         outermost is the label's value (depth 0), so `inner` sits at `depth`.
-        An indefinite-length array opens with 9f and closes with a break."""
+        An indefinite-length array opens with 9f and closes with a break, and
+        an indefinite-length map ({_ 0: ...}) opens with bf 00."""
         out = inner
         for d in reversed(range(depth)):
             k = kinds[d % len(kinds)]
             if k == "indefinite-array":
                 out = "9f" + out + "ff"
+            elif k == "indefinite-map":
+                out = "bf00" + out + "ff"
             else:
                 out = {"array": "81", "map": "a100", "tag": "c1"}[k] + out
         return out
@@ -371,6 +374,7 @@ def header_rows():
     acc("skip/indefinite-map", under7("bf0000ff"), "{7: {_ 0: 0}}: an indefinite-length map under an unread label; the header's own map head stays definite (reject/indefinite-map)")
     acc("skip/indefinite-bstr-no-chunks", under7("5fff"), "{7: (_ )}: an indefinite-length byte string of no chunks")
     acc("skip/depth-16-indefinite-arrays", under7(nest(16, ["indefinite-array"])), "sixteen indefinite-length arrays: each counts as its definite form does, so the integer sits at depth 16")
+    acc("skip/depth-16-indefinite-maps", under7(nest(16, ["indefinite-map"])), "sixteen indefinite-length maps ({_ 0: ...}): each counts as its definite form does, its keys and values one deeper than the map, so the integer sits at depth 16")
     acc("skip/depth-16-indefinite-bstr", under7(nest(16, ["array"], "5f4101ff")), "sixteen arrays around an indefinite-length byte string of one chunk: the string sits at depth 16, and its chunk is part of it, adding no depth")
     # read: a value the verifier reads is read by value, whatever its encoding (ADR-0075 D3)
     acc("read/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument: tree-size-2 is read by value")
@@ -385,6 +389,7 @@ def header_rows():
     rej("reject/depth-17-arrays", under7(nest(17, ["array"])), "seventeen arrays: the integer sits at depth 17", "nesting_too_deep")
     rej("reject/depth-17-mixed", under7(nest(17, ["array", "map", "tag"])), "arrays, maps and tags in turn, seventeen deep", "nesting_too_deep")
     rej("reject/depth-17-indefinite-arrays", under7(nest(17, ["indefinite-array"])), "seventeen indefinite-length arrays: the integer sits at depth 17", "nesting_too_deep")
+    rej("reject/depth-17-indefinite-maps", under7(nest(17, ["indefinite-map"])), "seventeen indefinite-length maps: the integer sits at depth 17", "nesting_too_deep")
     # reject: crit
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
@@ -412,6 +417,7 @@ def header_rows():
     rej("reject/nested-two-byte-simple-below-32", under7("81f81f"), "{7: [simple(31) in two bytes]}", "malformed")
     rej("reject/break-under-unread-label", under7("ff"), "{7: break}: a break code with nothing open", "malformed")
     rej("reject/break-in-definite-array", under7("9f81ffff"), "{7: [_ [break]]}: the break sits in a definite-length array, so it closes nothing, though an indefinite-length array is open around it", "malformed")
+    rej("reject/break-in-tag-in-indefinite-array", under7("9fc1ff"), "{7: [_ 1(break)]}: the break is a tag's content, so it closes nothing, though an indefinite-length array is open around the tag (RFC 8949 Appendix F, a break in a tag)", "malformed")
     rej("reject/indefinite-map-odd-at-break", under7("bf00ff"), "{7: {_ 0: break}}: an indefinite-length map holding a key and no value at its break", "malformed")
     rej("reject/indefinite-bstr-text-chunk", under7("5f6161ff"), "{7: (_ \"a\")} under a byte-string head: a chunk of an indefinite-length string is a definite-length string of the same major type", "malformed")
     rej("reject/indefinite-tstr-bstr-chunk", under7("7f4101ff"), "{7: (_ h'01')} under a text-string head: a byte-string chunk in an indefinite-length text string", "malformed")
@@ -420,6 +426,9 @@ def header_rows():
     rej("reject/nint-additional-info-31", under7("3f"), "{7: 0x3f}: additional information 31 on a negative integer", "malformed")
     rej("reject/tag-additional-info-31", under7("df00"), "{7: 0xdf 0x00}: additional information 31 on a tag", "malformed")
     rej("reject/uint-additional-info-28", under7("1c"), "{7: 0x1c}: reserved additional information (28 to 30) under an unread label", "malformed")
+    for mt, kind in ((1, "nint"), (2, "bstr"), (3, "tstr"), (4, "array"), (5, "map"), (6, "tag")):
+        h = f"{(mt << 5) | 28:02x}"
+        rej(f"reject/{kind}-additional-info-28", under7(h), f"{{7: 0x{h}}}: reserved additional information on major type {mt}", "malformed")
     rej("reject/truncated-before-break", "a4012619018b033a0001018c08" + "6161" + "9f00", "{..., \"a\": [_ 0}: the header ends before the break that closes the array", "truncated")
     # reject: encoding of the header itself
     rej("reject/non-shortest-key", "a301261a0000018b033a0001018c08", "key 395 as a 4-byte argument", "shortest_form")
@@ -459,6 +468,11 @@ def header_rows():
     assert by["skip/depth-16-arrays"] == under7("81" * 16 + "00")
     assert by["skip/depth-16-indefinite-arrays"] == under7("9f" * 16 + "00" + "ff" * 16)
     assert by["reject/depth-17-indefinite-arrays"] == under7("9f" * 17 + "00" + "ff" * 17)
+    assert by["skip/depth-16-indefinite-maps"] == under7("bf00" * 16 + "00" + "ff" * 16)
+    assert by["reject/depth-17-indefinite-maps"] == under7("bf00" * 17 + "00" + "ff" * 17)
+    assert by["reject/break-in-tag-in-indefinite-array"] == under7("9fc1ff")
+    assert [by[f"reject/{k}-additional-info-28"] for k in ("nint", "bstr", "tstr", "array", "map", "tag")] \
+        == [under7(h) for h in ("3c", "5c", "7c", "9c", "bc", "dc")]
     assert by["skip/cwt-claims-keys-out-of-order"] == "a401260fa20263737562016369737319018b033a0001018c08"
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
     # a row's class names its verdict, and no reason ADR-0075 retires survives
