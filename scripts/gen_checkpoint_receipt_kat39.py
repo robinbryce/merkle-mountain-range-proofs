@@ -393,6 +393,7 @@ def header_rows():
     rej("reject/depth-17-mixed", under7(nest(17, ["array", "map", "tag"])), "arrays, maps and tags in turn, seventeen deep", "nesting_too_deep")
     rej("reject/depth-17-indefinite-arrays", under7(nest(17, ["indefinite-array"])), "seventeen indefinite-length arrays: the integer sits at depth 17", "nesting_too_deep")
     rej("reject/depth-17-indefinite-maps", under7(nest(17, ["indefinite-map"])), "seventeen indefinite-length maps: the integer sits at depth 17", "nesting_too_deep")
+    rej("reject/crit-depth-17-arrays", "a4012602" + nest(17, ["array"]) + VDS + SIZE8, "{1: -7, 2: [[...[0]...]], 395: 3, -65933: 8}: crit's value is seventeen arrays deep. Every label's value is stepped over, its form and depth checked, before a read label's value is read under its type rules, so nesting_too_deep, not crit_invalid (ADR-0075 D3)", "nesting_too_deep")
     # reject: crit
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
@@ -495,6 +496,7 @@ def header_rows():
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
     assert by["reject/negative-label-not-shortest"] == H.replace("3a0001018c", "3b000000000001018c")
     assert by["reject/break-as-label"] == "a4012619018b033a0001018c08ff00"
+    assert by["reject/crit-depth-17-arrays"] == "a4012602" + "81" * 17 + "00" + VDS + SIZE8
     # a row's class names its verdict, and no reason ADR-0075 retires survives
     for r in rows:
         cls, result = r["name"].split("/")[0], r["expect"]["result"]
