@@ -417,6 +417,7 @@ def header_rows():
     rej("reject/indefinite-text-label", "a4012619018b033a0001018c08" + "7f6161ff" + "00", "{..., (_ \"a\"): 0}: a text label has a definite length (ADR-0075 D2)", "indefinite_length")
     rej("reject/text-label-length-not-shortest", "a4012619018b033a0001018c08" + "780161" + "00", "{..., \"a\" with its length as a 1-byte argument (78 01 61): 0}: a text label is in shortest form (ADR-0075 D2), or \"a\" could appear twice, as 61 61 and 78 01 61, in increasing bytewise order", "shortest_form")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
+    rej("reject/indefinite-array-label", "a4012619018b033a0001018c08" + "9fff" + "00", "{..., [_ ]: 0}: an indefinite-length array is not a label whatever its head; indefinite_length is for the map and a text label only (ADR-0075 D2)", "label_type")
     acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
     acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
     rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
