@@ -376,6 +376,8 @@ def header_rows():
     acc("skip/depth-16-indefinite-arrays", under7(nest(16, ["indefinite-array"])), "sixteen indefinite-length arrays: each counts as its definite form does, so the integer sits at depth 16")
     acc("skip/depth-16-indefinite-maps", under7(nest(16, ["indefinite-map"])), "sixteen indefinite-length maps ({_ 0: ...}): each counts as its definite form does, its keys and values one deeper than the map, so the integer sits at depth 16")
     acc("skip/depth-16-indefinite-bstr", under7(nest(16, ["array"], "5f4101ff")), "sixteen arrays around an indefinite-length byte string of one chunk: the string sits at depth 16, and its chunk is part of it, adding no depth")
+    acc("skip/depth-16-empty-indefinite-array", under7(nest(16, ["array"], "9fff")), "sixteen arrays around an empty indefinite-length array: it counts as an empty definite array does, an item at depth 16 that holds nothing deeper, though its break comes only after its head")
+    acc("skip/depth-16-empty-indefinite-map", under7(nest(16, ["array"], "bfff")), "sixteen arrays around an empty indefinite-length map: an item at depth 16 that holds nothing deeper")
     # read: a value the verifier reads is read by value, whatever its encoding (ADR-0075 D3)
     acc("read/non-shortest-value-4-byte", "a3012619018b033a0001018c1a00000008", "size 8 as a 4-byte argument: tree-size-2 is read by value")
     acc("read/non-shortest-value-1-byte", "a3012619018b033a0001018c1808", "size 8 as a 1-byte argument")
@@ -384,33 +386,44 @@ def header_rows():
     acc("crit/lists-vds", "a4012602" + "8119018b" + VDS + SIZE8, "{1: -7, 2: [395], 395: 3, -65933: 8}: crit lists a label the verifier implements")
     acc("crit/indefinite-array-lists-vds", "a4012602" + "9f19018bff" + VDS + SIZE8, "{1: -7, 2: [_ 395], 395: 3, -65933: 8}: crit as an indefinite-length array, its labels read by value (ADR-0075 D3)")
     acc("crit/non-shortest-label", "a4012602" + "811a0000018b" + VDS + SIZE8, "{1: -7, 2: [395 as a 4-byte argument], 395: 3, -65933: 8}: a label in crit is read by value, so it matches 395 though its bytes differ from the label's (ADR-0075 D3)")
+    acc("crit/non-shortest-array-head", "a4012602" + "980119018b" + VDS + SIZE8, "{1: -7, 2: [395] with its count as a 1-byte argument (98 01), 395: 3, -65933: 8}: crit is read by value, its array head as well as its labels (ADR-0075 D3)")
     absent("absent/no-tree-size-label", "a2012619018b03", "{1: -7, 395: 3}: the pre-ADR-0066 header; no signed size")
     # reject: the nesting limit
     rej("reject/depth-17-arrays", under7(nest(17, ["array"])), "seventeen arrays: the integer sits at depth 17", "nesting_too_deep")
     rej("reject/depth-17-mixed", under7(nest(17, ["array", "map", "tag"])), "arrays, maps and tags in turn, seventeen deep", "nesting_too_deep")
     rej("reject/depth-17-indefinite-arrays", under7(nest(17, ["indefinite-array"])), "seventeen indefinite-length arrays: the integer sits at depth 17", "nesting_too_deep")
     rej("reject/depth-17-indefinite-maps", under7(nest(17, ["indefinite-map"])), "seventeen indefinite-length maps: the integer sits at depth 17", "nesting_too_deep")
+    rej("reject/crit-depth-17-arrays", "a4012602" + nest(17, ["array"]) + VDS + SIZE8, "{1: -7, 2: [[...[0]...]], 395: 3, -65933: 8}: crit's value is seventeen arrays deep. Every label's value is stepped over, its form and depth checked, before a read label's value is read under its type rules, so nesting_too_deep, not crit_invalid (ADR-0075 D3)", "nesting_too_deep")
     # reject: crit
     rej("reject/crit-lists-unread-label", "a5012602810707" + "00" + VDS + SIZE8, "{1: -7, 2: [7], 7: 0, ...}: crit lists a label the verifier does not implement", "crit_unsupported")
     rej("reject/crit-empty", "a401260280" + VDS + SIZE8, "{1: -7, 2: [], ...}: crit must be a non-empty array", "crit_invalid")
+    rej("reject/crit-empty-indefinite", "a4012602" + "9fff" + VDS + SIZE8, "{1: -7, 2: [_ ], ...}: an empty indefinite-length crit is empty too, though its head carries no count (ADR-0072 D6.4, ADR-0075 D3)", "crit_invalid")
     rej("reject/crit-lists-absent-label", "a302810119018b033a0001018c08", "{2: [1], 395: 3, -65933: 8}: crit lists label 1, which is implemented but absent", "crit_invalid")
     rej("reject/crit-lists-absent-unimplemented-label", "a4012602" + "8107" + VDS + SIZE8, "{1: -7, 2: [7], 395: 3, -65933: 8}: crit lists label 7, which is absent and not implemented; presence is checked before support, so crit is invalid, not unsupported", "crit_invalid")
     rej("reject/crit-lists-text-and-absent-label", "a4012602" + "82616107" + VDS + SIZE8, "{1: -7, 2: [\"a\", 7], 395: 3, -65933: 8}: the text string \"a\" would be unsupported, but label 7 is absent, and presence is checked over the whole of crit before support (ADR-0075 D3)", "crit_invalid")
+    rej("reject/crit-lists-unimplemented-then-absent-label", "a5012602" + "820704" + "0700" + VDS + SIZE8, "{1: -7, 2: [7, 4], 7: 0, 395: 3, -65933: 8}: label 7 is present but not implemented, and label 4 after it is absent; presence is checked over the whole of crit before support, not label by label, so crit is invalid", "crit_invalid")
     rej("reject/crit-lists-float-label", "a401260281f95e2c19018b033a0001018c08", "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string", "crit_invalid")
+    rej("reject/crit-lists-byte-string", "a4012602" + "814161" + VDS + SIZE8, "{1: -7, 2: [h'61'], 395: 3, -65933: 8}: a byte string is not a label, so crit is invalid; only a text string in crit is unsupported without being compared (ADR-0072 D6.4, ADR-0075 D3), and a verifier that treats a string of either major type as one gives crit_unsupported", "crit_invalid")
     rej("reject/crit-not-an-array", "a401260219018b" + VDS + SIZE8, "{1: -7, 2: 395, ...}: crit must be an array of labels", "crit_invalid")
     rej("reject/crit-lists-text-label", "a4012602" + "816161" + VDS + SIZE8, "{1: -7, 2: [\"a\"], ...}: a text string in crit names a label no Forestrie verifier implements, so it is unsupported without being compared with the header's labels; that \"a\" is absent does not make crit invalid (ADR-0075 D3)", "crit_unsupported")
     # reject: vds
     rej("reject/vds-absent", "a201263a0001018c08", "{1: -7, -65933: 8}: vds is required", "vds_unsupported")
+    rej("reject/header-empty-map", "a0", "{}: the empty map carries no vds", "vds_unsupported")
+    rej("reject/header-empty-bstr", "", "h'': a zero-length protected header is the empty map (RFC 9052 section 3), so it fails as a0 does, with no vds, not as truncated (ADR-0075 D2)", "vds_unsupported")
     rej("reject/vds-half-float-3", "a3012619018bf942003a0001018c08", "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it; a value that is not an integer is unsupported, not mismatched", "vds_unsupported")
     rej("reject/vds-tagged", "a3012619018bc1033a0001018c08", "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3; unsupported, not mismatched", "vds_unsupported")
     rej("reject/vds-2", "a3012619018b023a0001018c08", "{1: -7, 395: 2, -65933: 8}: the trusted vds is 3", "vds_mismatch")
+    rej("reject/vds-negative", "a3012619018b223a0001018c08", "{1: -7, 395: -3, -65933: 8}: vds is an unsigned integer, so a negative integer is unsupported, not mismatched (protocol spec section 1.2, item 5)", "vds_unsupported")
     # reject: labels
     rej("reject/text-string-label-length-first-order", "a40126616100" + VDS + SIZE8, "{1: -7, \"a\": 0, 395: 3, -65933: 8}: \"a\" (0x6161) sorts after 0x3a, not by its length", "key_order")
     rej("reject/duplicate-text-label", "a5012619018b033a0001018c08616100616100", "{..., \"a\": 0, \"a\": 0}: a text label twice", "duplicate_key")
     rej("reject/text-labels-out-of-order", "a5012619018b033a0001018c08616200616100", "{..., \"b\": 0, \"a\": 0}: text labels out of bytewise order", "key_order")
     acc("skip/text-label-invalid-utf8", "a4012619018b033a0001018c0861ff00", "{..., tstr(0xff): 0}: a text label is compared by its bytes and not checked as UTF-8 (ADR-0075 D2)")
     rej("reject/indefinite-text-label", "a4012619018b033a0001018c08" + "7f6161ff" + "00", "{..., (_ \"a\"): 0}: a text label has a definite length (ADR-0075 D2)", "indefinite_length")
+    rej("reject/text-label-length-not-shortest", "a4012619018b033a0001018c08" + "780161" + "00", "{..., \"a\" with its length as a 1-byte argument (78 01 61): 0}: a text label is in shortest form (ADR-0075 D2), or \"a\" could appear twice, as 61 61 and 78 01 61, in increasing bytewise order", "shortest_form")
     rej("reject/byte-string-label", H[:1] + "4" + H[2:] + "410100", "{..., h'01': 0}: a label is an integer or a text string", "label_type")
+    rej("reject/indefinite-array-label", "a4012619018b033a0001018c08" + "9fff" + "00", "{..., [_ ]: 0}: an indefinite-length array is not a label whatever its head; indefinite_length is for the map and a text label only (ADR-0075 D2)", "label_type")
+    rej("reject/break-as-label", H[:1] + "4" + H[2:] + "ff00", "{..., break: 0}: a label's major type is checked from its first byte before its head is read, so ff, major type 7, is label_type, not malformed (ADR-0075 D2)", "label_type")
     acc("skip/uint-label-int64-max", "a4012619018b031b7fffffffffffffff00" + SIZE8, "label 2^63-1, the largest label D6.2 accepts, in its bytewise place; it needs an 8-byte argument and exceeds 2^53")
     acc("skip/negative-label-int64-min", "a4012619018b033a0001018c083b7fffffffffffffff00", "label -2^63, the smallest label D6.2 accepts, in its bytewise place")
     rej("reject/uint-label-beyond-int64", "a4012619018b031b800000000000000000" + SIZE8, "label 2^63, in its bytewise place", "key_beyond_int64")
@@ -424,6 +437,7 @@ def header_rows():
     rej("reject/indefinite-bstr-text-chunk", under7("5f6161ff"), "{7: (_ \"a\")} under a byte-string head: a chunk of an indefinite-length string is a definite-length string of the same major type", "malformed")
     rej("reject/indefinite-tstr-bstr-chunk", under7("7f4101ff"), "{7: (_ h'01')} under a text-string head: a byte-string chunk in an indefinite-length text string", "malformed")
     rej("reject/indefinite-bstr-indefinite-chunk", under7("5f5fffff"), "{7: (_ (_ ))}: a chunk is never itself indefinite-length", "malformed")
+    rej("reject/indefinite-bstr-truncated-uint-chunk", "a4012619018b033a0001018c08" + "6161" + "5f1a0000", "{..., \"a\": (_ 0x1a 00 00}: in an indefinite-length byte string, a chunk of major type 0 whose 4-byte argument runs past the end of the header. A chunk's major type is checked from its first byte, before its head is read, as the header's and each label's are (ADR-0075 D1, D2), so malformed, not truncated", "malformed")
     rej("reject/uint-additional-info-31", under7("1f"), "{7: 0x1f}: additional information 31 on an unsigned integer", "malformed")
     rej("reject/nint-additional-info-31", under7("3f"), "{7: 0x3f}: additional information 31 on a negative integer", "malformed")
     rej("reject/tag-additional-info-31", under7("df00"), "{7: 0xdf 0x00}: additional information 31 on a tag", "malformed")
@@ -434,6 +448,7 @@ def header_rows():
     rej("reject/truncated-before-break", "a4012619018b033a0001018c08" + "6161" + "9f00", "{..., \"a\": [_ 0}: the header ends before the break that closes the array", "truncated")
     # reject: encoding of the header itself
     rej("reject/non-shortest-key", "a301261a0000018b033a0001018c08", "key 395 as a 4-byte argument", "shortest_form")
+    rej("reject/negative-label-not-shortest", "a3012619018b03" + "3b000000000001018c" + "08", "{1: -7, 395: 3, -65933 as an 8-byte argument: 8}: a negative label is in shortest form too (ADR-0075 D2), though alg's negative value is read by value (D3); read by value, tree-size-2's label could appear twice, as 3a and 3b, in increasing bytewise order", "shortest_form")
     rej("reject/keys-reversed", "a33a0001018c0819018b030126", "keys in descending order", "key_order")
     rej("reject/tree-size-before-vds", "a301263a0001018c0819018b03", "-65933 (0x3a...) before 395 (0x19...)", "key_order")
     rej("reject/two-unread-labels-length-first-order", "a50126200018180019018b033a0001018c08",
@@ -453,6 +468,8 @@ def header_rows():
     # reject: malformed
     rej("reject/header-map-count-not-shortest", "b803012619018b033a0001018c08", "the protected header's map count as a 1-byte argument", "shortest_form")
     rej("reject/indefinite-map", "bf012619018b033a0001018c08ff", "indefinite-length map", "indefinite_length")
+    rej("reject/header-indefinite-array", "9fff", "an empty indefinite-length array, not a map: the header's major type is checked from its first byte before its head is read, so it is malformed, not indefinite_length (ADR-0075 D2)", "malformed")
+    rej("reject/header-array-head-not-shortest", "9800", "an empty array with its count as a 1-byte argument, not a map: malformed, not shortest_form, as the type comes before the head (ADR-0075 D2)", "malformed")
     rej("reject/mt7-additional-info-28", "a3012619018b033a0001018cfc", "reserved additional information", "malformed")
     rej("reject/mt7-break-as-value", "a3012619018b033a0001018cff", "break code as a value", "malformed")
     rej("reject/mt7-two-byte-simple-below-32", "a3012619018b033a0001018cf81f", "two-byte simple value 31", "malformed")
@@ -471,6 +488,8 @@ def header_rows():
     assert by["skip/depth-16-indefinite-arrays"] == under7("9f" * 16 + "00" + "ff" * 16)
     assert by["reject/depth-17-indefinite-arrays"] == under7("9f" * 17 + "00" + "ff" * 17)
     assert by["skip/depth-16-indefinite-maps"] == under7("bf00" * 16 + "00" + "ff" * 16)
+    assert by["skip/depth-16-empty-indefinite-array"] == under7("81" * 16 + "9fff")
+    assert by["skip/depth-16-empty-indefinite-map"] == under7("81" * 16 + "bfff")
     assert by["reject/depth-17-indefinite-maps"] == under7("bf00" * 17 + "00" + "ff" * 17)
     assert by["reject/break-in-tag-in-indefinite-array"] == under7("9fc1ff")
     assert [by[f"reject/{k}-additional-info-28"] for k in ("nint", "bstr", "tstr", "array", "map", "tag")] \
@@ -478,7 +497,13 @@ def header_rows():
     assert by["skip/cwt-claims-keys-out-of-order"] == "a401260fa20263737562016369737319018b033a0001018c08"
     assert by["reject/crit-lists-absent-unimplemented-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7)]))]))
     assert by["reject/crit-lists-text-and-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_tstr("a"), cbor_int(7)]))]))
+    assert by["reject/crit-lists-unimplemented-then-absent-label"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_int(7), cbor_int(4)])), (cbor_int(7), cbor_int(0))]))
+    assert by["reject/crit-lists-byte-string"] == hx(protected_header(ALG_ES256, 8, [(cbor_int(2), cbor_array([cbor_bstr(b"a")]))]))
     assert by["read/vds-1-byte-arg"] == H.replace(VDS, "19018b1803")
+    assert by["reject/vds-negative"] == H.replace(VDS, "19018b22")
+    assert by["reject/negative-label-not-shortest"] == H.replace("3a0001018c", "3b000000000001018c")
+    assert by["reject/break-as-label"] == "a4012619018b033a0001018c08ff00"
+    assert by["reject/crit-depth-17-arrays"] == "a4012602" + "81" * 17 + "00" + VDS + SIZE8
     # a row's class names its verdict, and no reason ADR-0075 retires survives
     for r in rows:
         cls, result = r["name"].split("/")[0], r["expect"]["result"]
@@ -754,7 +779,7 @@ def main():
             "hex": "unprefixed lowercase",
             "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
             "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-            "header_verdicts": "decode under protocol ADR-0072 D6 as ADR-0075 amends it: the map head definite and in shortest form, the map filling the protected byte string; each label in shortest form, an integer within int64 or a definite-length text string, compared by its bytes and never checked as UTF-8, the labels strictly increasing in bytewise order (ADR-0075 D2); the value of every label stepped over, checked only as well-formed CBOR (RFC 8949 section 3 and Appendix F) nesting at most 16 deep, the value at depth 0, an indefinite-length array or map counting as its definite form does and the chunks of an indefinite-length string adding no depth (D1); a value the verifier reads (alg, crit, vds, tree-size-2) read by value, whatever its encoding (D3). Then compare vds with the trusted value 3 (ADR-0072 D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, definite or indefinite, of integer labels each present in the header or text strings, then every listed label must be implemented; a text string names a label no Forestrie verifier implements, so it is unsupported and never compared with the header's labels), then read tree-size-2 (-65933); the label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
+            "header_verdicts": "decode under protocol ADR-0072 D6 as ADR-0075 amends it: the major type of the header, of each label and of each chunk of an indefinite-length string checked from its first byte before its head is read, so a header that is not a map is malformed, a label that is neither an integer nor a text string is label_type, and a chunk that is not a definite-length string of its string's major type is malformed, whatever the head holds (ADR-0075 D1, D2); the map head definite and in shortest form, the map filling the protected byte string; each label in shortest form, an integer within int64 or a definite-length text string, compared by its bytes and never checked as UTF-8, the labels strictly increasing in bytewise order (ADR-0075 D2); the value of every label stepped over, checked only as well-formed CBOR (RFC 8949 section 3 and Appendix F) nesting at most 16 deep, the value at depth 0, an indefinite-length array or map counting as its definite form does and the chunks of an indefinite-length string adding no depth (D1); a value the verifier reads (alg, crit, vds, tree-size-2) read by value, whatever its encoding (D3). Then compare vds with the trusted value 3 (ADR-0072 D7; a missing vds, or a value that is not an unsigned integer, such as a float, a tagged 3 or a negative integer, is vds_unsupported, and only an unsigned integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, definite or indefinite, of integer labels each present in the header or text strings, then every listed label must be implemented; a text string names a label no Forestrie verifier implements, so it is unsupported and never compared with the header's labels), then read tree-size-2 (-65933); the label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
             "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
             "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
             "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
